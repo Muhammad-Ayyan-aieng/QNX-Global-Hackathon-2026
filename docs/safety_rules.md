@@ -1,7 +1,9 @@
 # Safety rules
 
 Source of truth: [`qnx/src/interlock_rules.c`](../qnx/src/interlock_rules.c), function
-`interlock_evaluate()`.
+`interlock_evaluate()`, and [`interlock_freshness.c`](../qnx/src/interlock_freshness.c).
+Runtime enforcement (braking, safe state) is in the controller and watchdog; see
+[M2](milestones/M2-fail-safe-runtime.md).
 
 ## Configured limits (defaults)
 
@@ -10,40 +12,51 @@ Source of truth: [`qnx/src/interlock_rules.c`](../qnx/src/interlock_rules.c), fu
 | Workspace | x ∈ [−0.5, 0.5] m, y ∈ [−0.5, 0.5] m, z ∈ [0, 0.8] m | Where the tool point may go |
 | Keep-out zone | x ∈ [0.2, 0.5] m, y ∈ [−0.1, 0.1] m, z ∈ [0, 0.8] m | For example, where an operator stands. No path may touch it. |
 | Max velocity | 0.5 m/s | Peak speed of the tool point |
-| Max acceleration | 1.0 m/s² | Peak acceleration of the tool point |
+| Max acceleration (and braking deceleration) | 1.0 m/s² | Peak acceleration; also used to brake |
 | Duration | 50 ms – 10 s | Allowed move duration |
-| Home position | (0, 0, 0.3) m | Where Interlock assumes the arm starts |
+| Max lateness | 100 ms | How much later than recent deliveries a message may arrive |
+| Heartbeat timeout | 200 ms | AI silent this long → fault (checked every 10 ms) |
+| Enable timeout | 30 ms | Controller without ENABLE this long → brake |
+| Home position | (0, 0, 0.3) m | Where the controller starts, in `SAFE_STOP` |
 
-Limits are set inside the validator at start-up. Nothing on the network can change them.
+Limits are compiled into the QNX processes. Nothing on the network can change them, and
+`/dev/interlock` is read-only.
 
 ## Rule order
 
-Rules run in this order, and the **first** violation decides the verdict. The order matters:
-data is never interpreted before it is proven well-formed and authentic.
+Rules run in this order, and the **first** violation decides the verdict. Data is never
+interpreted before it is proven well-formed and authentic.
 
-| # | Check | Verdict on failure | Why it is in this position |
+| # | Check | Verdict on failure | Applies to |
 |---|---|---|---|
-| 1 | Exactly 32 bytes | `REJECT_MALFORMED` | Never read fields from a buffer of the wrong size |
-| 2 | Magic, version and type are correct | `REJECT_MALFORMED` | Not our protocol, or the wrong version |
-| 3 | CRC-32 matches | `REJECT_CRC` | Corrupted data must not be interpreted |
-| 4 | Coordinates are finite (no NaN or ∞) | `REJECT_MALFORMED` | NaN fails every comparison, so it could slip through later range checks |
-| 5 | `seq` > last authentic `seq` | `REJECT_SEQUENCE` | Replayed or reordered commands are stale by definition |
-| 6 | 50 ms ≤ duration ≤ 10 s | `REJECT_DURATION` | Zero would divide by zero; huge values are not meaningful moves |
-| 7 | Target inside the workspace | `REJECT_WORKSPACE` | The destination must be reachable and allowed |
-| 8 | Path does not touch the keep-out zone | `REJECT_KEEPOUT` | The route matters, not just the destination |
-| 9 | Peak velocity ≤ limit | `REJECT_VELOCITY` | Speed limit |
-| 10 | Peak acceleration ≤ limit | `REJECT_ACCEL` | Smoothness and force limit |
+| 1 | At least a 12-byte header; correct magic and version (2) | `REJECT_MALFORMED` | all |
+| 2 | Exact size for the message type (40 or 24 bytes) | `REJECT_MALFORMED` | all |
+| 3 | CRC-32 matches | `REJECT_CRC` | all |
+| 4 | Coordinates are finite (no NaN or ∞) | `REJECT_MALFORMED` | COMMAND |
+| — | STATUS stops here → `STATUS_ACK` (read-only) | | STATUS |
+| 5 | `seq` > last authentic `seq` (heartbeats have their own counter) | `REJECT_SEQUENCE` | COMMAND, RESET, HEARTBEAT |
+| 6 | Not late (see freshness below) | `REJECT_STALE` | COMMAND, RESET, HEARTBEAT |
+| — | HEARTBEAT stops here → `HEARTBEAT_ACK`, forwarded to the watchdog | | HEARTBEAT |
+| — | RESET stops here → the controller decides (only while healthy) | | RESET |
+| 7 | 50 ms ≤ duration ≤ 10 s | `REJECT_DURATION` | COMMAND |
+| 8 | Target inside the workspace | `REJECT_WORKSPACE` | COMMAND |
+| 9 | Path does not touch the keep-out zone | `REJECT_KEEPOUT` | COMMAND |
+| 10 | Peak velocity ≤ limit | `REJECT_VELOCITY` | COMMAND |
+| 11 | Peak acceleration ≤ limit | `REJECT_ACCEL` | COMMAND |
+| 12 | Controller is in NORMAL mode and has a fresh ENABLE | `REJECT_SAFE_STATE` | COMMAND (checked by the controller) |
+| 13 | No move currently executing | `REJECT_BUSY` | COMMAND (checked by the controller) |
 
-If every check passes, the verdict is `ACCEPT` and Interlock records the target as the new
-robot position.
+Rules 1–11 run in the validator. Rules 12–13 run in the controller, which owns the robot.
+The robot's position used for rules 9–11 is read from the controller just before every
+check; the rules never move it.
 
 ## The maths
 
-### Peak velocity and acceleration (rules 9 and 10)
+### Peak velocity and acceleration (rules 10 and 11)
 
-We assume each move follows a **triangular velocity profile**: constant acceleration for the
-first half and constant deceleration for the second half, starting and ending at rest. For a
-straight-line distance `d` covered in time `T`:
+Each move follows a **triangular velocity profile**: constant acceleration for the first half and
+constant deceleration for the second, starting and ending at rest. For straight-line distance `d`
+covered in time `T`:
 
 ```
             v
@@ -59,10 +72,8 @@ peak velocity:      v_peak = 2d / T
 peak acceleration:  a_peak = v_peak / (T/2) = 4d / T²
 ```
 
-`d` is the distance from **Interlock's own record** of the current position to the target.
-The planner never supplies it.
-
-Worked examples from the test scenarios:
+`d` is the distance from the **controller's real position** to the target. The planner never
+supplies it. The controller executes exactly this profile, so what was checked is what runs.
 
 | Scenario | d | T | v_peak | a_peak | Verdict |
 |---|---|---|---|---|---|
@@ -70,14 +81,11 @@ Worked examples from the test scenarios:
 | Too fast | 0.400 m | 0.5 s | **1.600 m/s** | 6.4 m/s² | REJECT_VELOCITY (checked first) |
 | Too abrupt | 0.020 m | 0.1 s | 0.400 m/s | **8.000 m/s²** | REJECT_ACCEL |
 
-The triangular profile is the gentlest profile for a given `d` and `T`, because it has the
-lowest possible peak acceleration. If even that breaks the limits, any real motion would too.
+### Keep-out path check (rule 9): the slab method
 
-### Keep-out path check (rule 8): the slab method
-
-The path is the segment `P(t) = p0 + t·(p1 − p0)` for `t ∈ [0, 1]`. For each axis we work
-out the range of `t` where the segment is inside that axis's slab `[min, max]`, then
-intersect the three ranges:
+The path is the segment `P(t) = p0 + t·(p1 − p0)` for `t ∈ [0, 1]`. For each axis we work out
+the range of `t` where the segment is inside that axis's slab `[min, max]`, then intersect the
+three ranges:
 
 ```
 for each axis i:
@@ -91,21 +99,40 @@ for each axis i:
 hit
 ```
 
-The box is **closed**, so touching its boundary counts as a hit. That is the conservative
-choice.
+The box is **closed**, so touching its boundary counts as a hit (the conservative choice).
 
-### Workspace (rule 7)
+### Freshness (rule 4b)
 
-`measured` is how far, in metres, the target lies outside the box on its worst axis. That
-makes the rejection reason concrete: "0.4 m outside".
+Implemented in [`interlock_freshness.c`](../qnx/src/interlock_freshness.c). The rule number is
+kept from the original rule list; it is row 6 in the order above.
+
+For each message, `sample = local_now − sent_us` equals clock offset + delay. The clocks are
+not synchronised and, as we measured in M2, **do not even tick at the same rate** (7–9 %
+apart between QNX in QEMU-in-WSL2 and the host). So:
+
+1. Take the on-time messages of the last 2 s, as (local time, sample) pairs.
+2. If they span at least 0.5 s, fit a least-squares line through them. Its slope is the clock
+   drift rate (clamped to ±20 %).
+3. Lateness = how far the new sample lies above that line, compared with the lowest point.
+4. Lateness > 100 ms → `REJECT_STALE`. Only on-time messages are recorded, so a late one
+   never shifts the reference. History older than 2 s expires.
+
+Measured on QNX: on-time heartbeats show ≤ 22 ms of lateness while the fit warms up, then under
+1 ms. A message 300 ms late is rejected. **Limitation:** this detects messages that are late
+*compared with recent deliveries*. A permanently slow link is caught by the heartbeat timeout.
+
+### Braking (controller)
+
+When a fault occurs mid-move, the controller decelerates at 1.0 m/s² **along the approved
+segment**, clamped to its end. From speed `v` it stops after `v / a` seconds over `v² / 2a`
+metres, and never leaves the checked path. Measured on QNX: from 0.398 m/s, stopped in
+398.6 ms over 0.0792 m.
 
 ## What these rules do *not* yet cover
 
 | Gap | Planned in |
 |---|---|
-| Command age and freshness against Interlock's clock | M2 |
-| AI heartbeat loss | M2 |
-| Braking a move that is already in progress | M2 |
 | Joint limits and arm kinematics (we check the tool point only) | Future work |
 | Dynamic obstacles or people detected by sensors | Future work |
-| Authentication of the sender | Future work |
+| Authentication of the sender (CRC is integrity, not security) | Future work |
+| Sensor-data freshness (the age of what the AI *saw*, not just when it sent) | M3 |

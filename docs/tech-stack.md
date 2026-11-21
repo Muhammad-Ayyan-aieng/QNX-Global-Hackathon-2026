@@ -10,11 +10,12 @@ Each row says what we use, where, and **why**. Versions are the ones we actually
 | **C (gnu11)** | GCC 12.2.0 via `qcc` | All target code | QNX's native API language; predictable timing and memory with no garbage collector; small and easy to review |
 | **QNX message passing** | `MsgSend`, `MsgReceive`, `MsgReply`, `MsgError` | Gateway ↔ validator | Synchronous and priority-inheriting, with nothing shared between processes. This is QNX's core IPC. |
 | **QNX name service** | `name_attach`, `name_open` | Finding the validator | Lookup by name, plus a disconnect notice when the other side goes away |
-| **QNX pulses** | `_PULSE_CODE_DISCONNECT` (M1); heartbeats and enable signals (M2) | Notifications | Small, non-blocking, cannot deadlock the sender |
+| **QNX pulses** | `MsgSendPulse`; TICK, ENABLE, FAULT, HEARTBEAT, PING; `_PULSE_CODE_DISCONNECT` | Notifications, heartbeats, enable signal, liveness | Small, non-blocking, cannot deadlock the sender. A failed pulse to a dead process is an instant liveness signal. |
+| **QNX timers** | `timer_create` + `SIGEV_PULSE` | 1 kHz controller loop, 100 Hz watchdog | Periodic events arrive as pulses in the same `MsgReceive` loop: no threads, no signal handlers |
+| **QNX resource manager** | `resmgr_attach`, `iofunc_*`, `dispatch_*` | `/dev/interlock` live status | The QNX way to expose a service as a file; `cat` works with no extra tools |
 | **POSIX real-time scheduling** | `SCHED_FIFO`, `pthread_setschedparam` | Process priorities | Deterministic: the highest-priority ready thread always runs |
 | **QNX cycle counter** | `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` | Timing every decision | High resolution and cheap enough to call around every decision |
 | **QNX sockets** | `libsocket`, `io-sock` | UDP to the host | Standard BSD sockets on QNX's network stack |
-| **Planned (M2):** QNX timers with `SIGEV_PULSE`, resource manager (`resmgr`/`iofunc`) | — | 1 kHz control loop; `/dev/interlock` | Periodic events delivered as messages; services exposed as files, the QNX way |
 
 ## Build and development
 
@@ -36,7 +37,7 @@ Each row says what we use, where, and **why**. Versions are the ones we actually
 
 | Technology | Used for | Why |
 |---|---|---|
-| **Python 3.12** | Test client (M1); planner, simulator, fault runner, dashboard (M3–M5) | Fast to build. `struct` and `zlib` match our C structs and CRC byte for byte. |
+| **Python 3.12** | Protocol library (`interlock_proto.py`), rule and fail-safe test clients (M1–M2); planner, simulator, fault runner, dashboard (M3–M5) | Fast to build. `struct` and `zlib` match our C structs and CRC byte for byte. |
 | **UDP** | Commands and replies | One datagram is one command. A late command is useless, so we never wait for retransmission. |
 | **Planned:** hosted language model, WebSockets, HTML/JS | Planner (M3), dashboard (M5) | See the milestone docs |
 

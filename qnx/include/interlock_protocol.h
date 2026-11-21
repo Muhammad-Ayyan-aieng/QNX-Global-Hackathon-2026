@@ -1,10 +1,16 @@
 /*
- * interlock_protocol.h - wire format between the host (AI planner / test client)
- * and the QNX gateway. All fields are little-endian, structs are packed.
+ * interlock_protocol.h - wire format between the host (AI planner / tools) and the
+ * QNX gateway. All fields are little-endian, structs are packed.
  *
- * The planner only *proposes* a target pose and a move duration. It does not
- * report its own velocity or acceleration: Interlock derives those itself from
- * the robot state it tracks, so a buggy or hostile planner cannot lie about them.
+ * The planner only *proposes* a target pose and a move duration. It never reports
+ * its own velocity or acceleration: Interlock derives those itself from the robot
+ * state owned by the QNX controller, so a buggy or hostile planner cannot lie
+ * about them.
+ *
+ * Version history
+ *   1  M1: move command (32 B), reply (28 B)
+ *   2  M2: + sent_us timestamp, heartbeat / reset / status messages, mode and
+ *          fault in every reply
  */
 #ifndef INTERLOCK_PROTOCOL_H
 #define INTERLOCK_PROTOCOL_H
@@ -12,48 +18,93 @@
 #include <stdint.h>
 
 #define INTERLOCK_MAGIC    0x4B434C49u /* "ILCK" as little-endian bytes */
-#define INTERLOCK_VERSION  1u
+#define INTERLOCK_VERSION  2u
 #define INTERLOCK_UDP_PORT 5555
 #define INTERLOCK_MAX_WIRE 256         /* largest datagram the gateway forwards */
 
 enum interlock_msg_type {
-    INTERLOCK_MSG_COMMAND = 1,
+    INTERLOCK_MSG_COMMAND   = 1, /* propose a move                 (interlock_cmd_wire_t)  */
+    INTERLOCK_MSG_HEARTBEAT = 2, /* planner is alive               (interlock_ctrl_wire_t) */
+    INTERLOCK_MSG_RESET     = 3, /* request leaving the safe state (interlock_ctrl_wire_t) */
+    INTERLOCK_MSG_STATUS    = 4, /* read mode / fault / speed      (interlock_ctrl_wire_t) */
 };
 
-/* Host -> Interlock: proposed move. Python: struct.pack('<IHHI3fII', ...) */
+/* Common first 12 bytes of every host -> Interlock message. */
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t type;
+    uint32_t seq;
+} interlock_hdr_wire_t;
+
+/* Move command, 40 bytes. Python: struct.pack('<IHHIQ3fII', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
     uint16_t type;          /* INTERLOCK_MSG_COMMAND */
-    uint32_t seq;           /* strictly increasing per planner session */
+    uint32_t seq;           /* strictly increasing; shared with RESET */
+    uint64_t sent_us;       /* sender's monotonic clock, microseconds */
     float    target_m[3];   /* x, y, z in metres, robot base frame */
     uint32_t duration_ms;   /* requested time to reach the target */
     uint32_t crc32;         /* CRC-32 (zlib) over all preceding bytes */
 } interlock_cmd_wire_t;
 
+/* Heartbeat / reset / status, 24 bytes. Python: struct.pack('<IHHIQI', ...) */
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t type;          /* HEARTBEAT, RESET or STATUS */
+    uint32_t seq;           /* HEARTBEAT has its own sequence; RESET shares COMMAND's */
+    uint64_t sent_us;
+    uint32_t crc32;
+} interlock_ctrl_wire_t;
+
 typedef enum {
     INTERLOCK_ACCEPT              = 0,
-    INTERLOCK_REJECT_MALFORMED    = 1, /* size, magic, version, type, NaN/inf */
+    INTERLOCK_REJECT_MALFORMED    = 1,  /* size, magic, version, type, NaN/inf */
     INTERLOCK_REJECT_CRC          = 2,
-    INTERLOCK_REJECT_SEQUENCE     = 3, /* replayed or out-of-order command */
+    INTERLOCK_REJECT_SEQUENCE     = 3,  /* replayed or out-of-order message */
     INTERLOCK_REJECT_DURATION     = 4,
-    INTERLOCK_REJECT_WORKSPACE    = 5, /* target outside the allowed volume */
-    INTERLOCK_REJECT_KEEPOUT      = 6, /* path enters the keep-out zone */
-    INTERLOCK_REJECT_VELOCITY     = 7, /* derived peak velocity too high */
-    INTERLOCK_REJECT_ACCEL        = 8, /* derived peak acceleration too high */
-    INTERLOCK_REJECT_UNAVAILABLE  = 9, /* validator unreachable: fail closed */
+    INTERLOCK_REJECT_WORKSPACE    = 5,  /* target outside the allowed volume */
+    INTERLOCK_REJECT_KEEPOUT      = 6,  /* path enters the keep-out zone */
+    INTERLOCK_REJECT_VELOCITY     = 7,  /* derived peak velocity too high */
+    INTERLOCK_REJECT_ACCEL        = 8,  /* derived peak acceleration too high */
+    INTERLOCK_REJECT_UNAVAILABLE  = 9,  /* a safety process is unreachable: fail closed */
+    INTERLOCK_REJECT_STALE        = 10, /* arrived too late compared with best-seen delay */
+    INTERLOCK_REJECT_BUSY         = 11, /* robot is still executing the previous move */
+    INTERLOCK_REJECT_SAFE_STATE   = 12, /* robot is braking or stopped by a fault */
+    INTERLOCK_HEARTBEAT_ACK       = 13,
+    INTERLOCK_STATUS_ACK          = 14,
     INTERLOCK_VERDICT_COUNT
 } interlock_verdict_t;
 
-/* Interlock -> Host: decision. Python: struct.unpack('<IHHIffII', ...) */
+typedef enum {
+    INTERLOCK_MODE_NORMAL    = 0,  /* enabled: idle or executing an approved move */
+    INTERLOCK_MODE_BRAKING   = 1,  /* fault seen while moving: decelerating */
+    INTERLOCK_MODE_SAFE_STOP = 2,  /* stopped; needs RESET while healthy to continue */
+    INTERLOCK_MODE_UNKNOWN   = 0xFFFF,
+} interlock_mode_t;
+
+typedef enum {
+    INTERLOCK_FAULT_NONE           = 0,
+    INTERLOCK_FAULT_STARTUP        = 1, /* safe by default after power-up */
+    INTERLOCK_FAULT_ENABLE_TIMEOUT = 2, /* controller stopped getting enable pulses */
+    INTERLOCK_FAULT_HEARTBEAT_LOST = 3, /* AI planner went silent */
+    INTERLOCK_FAULT_VALIDATOR_DOWN = 4, /* validator process unreachable */
+    INTERLOCK_FAULT_UNKNOWN        = 0xFFFF,
+} interlock_fault_t;
+
+/* Interlock -> host reply, 32 bytes. Python: struct.unpack('<IHHIffIHHI', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
     uint16_t verdict;       /* interlock_verdict_t */
-    uint32_t seq;           /* echoed if the command was parseable, else 0 */
+    uint32_t seq;           /* echoed if the message was parseable, else 0 */
     float    measured;      /* value that triggered the verdict (rule-specific) */
     float    limit;         /* the configured limit it was compared against */
-    uint32_t validate_ns;   /* time spent inside the validator, from ClockCycles() */
+    uint32_t validate_ns;   /* time spent in the rule check, from ClockCycles() */
+    uint16_t mode;          /* interlock_mode_t of the controller after handling */
+    uint16_t fault;         /* interlock_fault_t: last fault reason */
     uint32_t crc32;         /* CRC-32 over all preceding bytes */
 } interlock_reply_wire_t;
 

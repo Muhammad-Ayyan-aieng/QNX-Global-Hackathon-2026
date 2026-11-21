@@ -12,30 +12,38 @@ void interlock_default_limits(interlock_limits_t *lim)
     const interlock_box_t ko = { { 0.2f, -0.1f, 0.0f }, { 0.5f, 0.1f, 0.8f } };
 
     memset(lim, 0, sizeof(*lim));
-    lim->workspace        = ws;
-    lim->keepout          = ko;
-    lim->keepout_enabled  = 1;
-    lim->max_velocity_mps = 0.5f;
-    lim->max_accel_mps2   = 1.0f;
-    lim->min_duration_ms  = 50;
-    lim->max_duration_ms  = 10000;
+    lim->workspace           = ws;
+    lim->keepout             = ko;
+    lim->keepout_enabled     = 1;
+    lim->max_velocity_mps    = 0.5f;
+    lim->max_accel_mps2      = 1.0f;
+    lim->min_duration_ms     = 50;
+    lim->max_duration_ms     = 10000;
+    lim->max_excess_delay_us = 100000; /* 100 ms later than the best-seen delay */
 }
 
 void interlock_state_init(interlock_state_t *st, const float home_m[3])
 {
     memset(st, 0, sizeof(*st));
     memcpy(st->position_m, home_m, sizeof(st->position_m));
+    interlock_fresh_init(&st->fresh);
 }
 
-static interlock_decision_t decide(interlock_verdict_t v, uint32_t seq,
-                                  float measured, float limit)
+static interlock_decision_t decide(interlock_verdict_t v, uint16_t type, uint32_t seq,
+                                   float measured, float limit)
 {
-    interlock_decision_t d = { v, seq, measured, limit };
+    interlock_decision_t d;
+    memset(&d, 0, sizeof(d));
+    d.verdict  = v;
+    d.msg_type = type;
+    d.seq      = seq;
+    d.measured = measured;
+    d.limit    = limit;
     return d;
 }
 
 int interlock_segment_hits_box(const float p0[3], const float p1[3],
-                              const interlock_box_t *box)
+                               const interlock_box_t *box)
 {
     /* Slab method: intersect the parametric segment p0 + t*(p1-p0), t in [0,1],
      * with each axis-aligned slab and keep the overlapping t interval. */
@@ -76,66 +84,42 @@ static float outside_distance(const float p[3], const interlock_box_t *box)
     return worst;
 }
 
-interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
-                                      interlock_state_t *st,
-                                      const uint8_t *buf, size_t len)
+static size_t expected_size(uint16_t type)
 {
-    interlock_cmd_wire_t cmd;
-
-    /* Rule 7a: structure. Never interpret bytes we have not size-checked. */
-    if (buf == NULL || len != sizeof(cmd)) {
-        return decide(INTERLOCK_REJECT_MALFORMED, 0, (float)len, (float)sizeof(cmd));
+    switch (type) {
+    case INTERLOCK_MSG_COMMAND:   return sizeof(interlock_cmd_wire_t);
+    case INTERLOCK_MSG_HEARTBEAT:
+    case INTERLOCK_MSG_RESET:
+    case INTERLOCK_MSG_STATUS:    return sizeof(interlock_ctrl_wire_t);
+    default:                      return 0;
     }
-    memcpy(&cmd, buf, sizeof(cmd));
+}
 
-    if (cmd.magic != INTERLOCK_MAGIC || cmd.version != INTERLOCK_VERSION ||
-        cmd.type != INTERLOCK_MSG_COMMAND) {
-        return decide(INTERLOCK_REJECT_MALFORMED, 0, 0.0f, 0.0f);
-    }
+/* Movement rules for an authentic, fresh COMMAND. */
+static interlock_decision_t check_move(const interlock_limits_t *lim,
+                                       const interlock_state_t *st,
+                                       const interlock_cmd_wire_t *cmd,
+                                       const float target[3])
+{
+    const uint16_t type = INTERLOCK_MSG_COMMAND;
 
-    /* Rule 7b: integrity. */
-    const uint32_t crc = interlock_crc32(&cmd, offsetof(interlock_cmd_wire_t, crc32));
-    if (crc != cmd.crc32) {
-        return decide(INTERLOCK_REJECT_CRC, 0, 0.0f, 0.0f);
-    }
-
-    /* Rule 7c: impossible values. Copy out of the packed struct so we work on
-     * a properly aligned array from here on. */
-    float target[3];
-    memcpy(target, cmd.target_m, sizeof(target));
-    for (int i = 0; i < 3; i++) {
-        if (!isfinite(target[i])) {
-            return decide(INTERLOCK_REJECT_MALFORMED, cmd.seq, 0.0f, 0.0f);
-        }
-    }
-
-    /* Rule 4 (partial): ordering. A replayed or reordered command is stale by
-     * definition. The sequence advances for every authentic command, accepted
-     * or not, so an old packet can never be executed later. */
-    if (st->have_seq && cmd.seq <= st->last_seq) {
-        return decide(INTERLOCK_REJECT_SEQUENCE, cmd.seq,
-                      (float)cmd.seq, (float)st->last_seq + 1.0f);
-    }
-    st->last_seq = cmd.seq;
-    st->have_seq = 1;
-
-    if (cmd.duration_ms < lim->min_duration_ms || cmd.duration_ms > lim->max_duration_ms) {
-        return decide(INTERLOCK_REJECT_DURATION, cmd.seq, (float)cmd.duration_ms,
-                      cmd.duration_ms < lim->min_duration_ms ? (float)lim->min_duration_ms
-                                                             : (float)lim->max_duration_ms);
+    if (cmd->duration_ms < lim->min_duration_ms || cmd->duration_ms > lim->max_duration_ms) {
+        return decide(INTERLOCK_REJECT_DURATION, type, cmd->seq, (float)cmd->duration_ms,
+                      cmd->duration_ms < lim->min_duration_ms ? (float)lim->min_duration_ms
+                                                              : (float)lim->max_duration_ms);
     }
 
     /* Rule 3: workspace boundary. */
     const float out = outside_distance(target, &lim->workspace);
     if (out > 0.0f) {
-        return decide(INTERLOCK_REJECT_WORKSPACE, cmd.seq, out, 0.0f);
+        return decide(INTERLOCK_REJECT_WORKSPACE, type, cmd->seq, out, 0.0f);
     }
 
     /* Rule 3b: the whole straight-line path, not just the end point, must stay
      * out of the keep-out zone. */
     if (lim->keepout_enabled &&
         interlock_segment_hits_box(st->position_m, target, &lim->keepout)) {
-        return decide(INTERLOCK_REJECT_KEEPOUT, cmd.seq, 1.0f, 0.0f);
+        return decide(INTERLOCK_REJECT_KEEPOUT, type, cmd->seq, 1.0f, 0.0f);
     }
 
     /* Rules 1 & 2: derive motion demands ourselves. For a symmetric
@@ -148,19 +132,107 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
         d2 += delta * delta;
     }
     const float d = sqrtf(d2);
-    const float t = (float)cmd.duration_ms / 1000.0f;
+    const float t = (float)cmd->duration_ms / 1000.0f;
     const float v_peak = 2.0f * d / t;
     const float a_peak = 4.0f * d / (t * t);
 
     if (v_peak > lim->max_velocity_mps) {
-        return decide(INTERLOCK_REJECT_VELOCITY, cmd.seq, v_peak, lim->max_velocity_mps);
+        return decide(INTERLOCK_REJECT_VELOCITY, type, cmd->seq, v_peak, lim->max_velocity_mps);
     }
     if (a_peak > lim->max_accel_mps2) {
-        return decide(INTERLOCK_REJECT_ACCEL, cmd.seq, a_peak, lim->max_accel_mps2);
+        return decide(INTERLOCK_REJECT_ACCEL, type, cmd->seq, a_peak, lim->max_accel_mps2);
     }
 
-    memcpy(st->position_m, target, sizeof(st->position_m));
-    return decide(INTERLOCK_ACCEPT, cmd.seq, v_peak, lim->max_velocity_mps);
+    interlock_decision_t ok = decide(INTERLOCK_ACCEPT, type, cmd->seq, v_peak, lim->max_velocity_mps);
+    memcpy(ok.target_m, target, sizeof(ok.target_m));
+    ok.duration_ms = cmd->duration_ms;
+    return ok;
+}
+
+interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
+                                        interlock_state_t *st,
+                                        const uint8_t *buf, size_t len,
+                                        uint64_t now_us)
+{
+    interlock_hdr_wire_t hdr;
+
+    /* Rule 7a: structure. Never interpret bytes we have not size-checked. */
+    if (buf == NULL || len < sizeof(hdr)) {
+        return decide(INTERLOCK_REJECT_MALFORMED, 0, 0, (float)len, (float)sizeof(hdr));
+    }
+    memcpy(&hdr, buf, sizeof(hdr));
+    if (hdr.magic != INTERLOCK_MAGIC || hdr.version != INTERLOCK_VERSION) {
+        return decide(INTERLOCK_REJECT_MALFORMED, 0, 0, 0.0f, 0.0f);
+    }
+    const size_t want = expected_size(hdr.type);
+    if (want == 0 || len != want) {
+        return decide(INTERLOCK_REJECT_MALFORMED, 0, 0, (float)len, (float)want);
+    }
+
+    /* Rule 7b: integrity. The CRC is the last 4 bytes of every message. */
+    uint32_t wire_crc;
+    memcpy(&wire_crc, buf + len - sizeof(wire_crc), sizeof(wire_crc));
+    if (interlock_crc32(buf, len - sizeof(wire_crc)) != wire_crc) {
+        return decide(INTERLOCK_REJECT_CRC, 0, 0, 0.0f, 0.0f);
+    }
+
+    const uint16_t type = hdr.type;
+    uint64_t sent_us;
+    interlock_cmd_wire_t cmd;
+    memset(&cmd, 0, sizeof(cmd));
+    float target[3] = { 0.0f, 0.0f, 0.0f };
+
+    if (type == INTERLOCK_MSG_COMMAND) {
+        memcpy(&cmd, buf, sizeof(cmd));
+        sent_us = cmd.sent_us;
+        /* Rule 7c: impossible values. Copy out of the packed struct into an
+         * aligned array before using the coordinates. */
+        memcpy(target, cmd.target_m, sizeof(target));
+        for (int i = 0; i < 3; i++) {
+            if (!isfinite(target[i])) {
+                return decide(INTERLOCK_REJECT_MALFORMED, type, hdr.seq, 0.0f, 0.0f);
+            }
+        }
+    } else {
+        interlock_ctrl_wire_t ctrl;
+        memcpy(&ctrl, buf, sizeof(ctrl));
+        sent_us = ctrl.sent_us;
+    }
+
+    /* STATUS is read-only: no ordering or freshness requirements. */
+    if (type == INTERLOCK_MSG_STATUS) {
+        return decide(INTERLOCK_STATUS_ACK, type, hdr.seq, 0.0f, 0.0f);
+    }
+
+    /* Rule 4a: ordering. A replayed or reordered message is stale by definition.
+     * The sequence advances for every authentic message, accepted or not, so an
+     * old packet can never be executed later. Heartbeats have their own counter. */
+    uint32_t *last = (type == INTERLOCK_MSG_HEARTBEAT) ? &st->last_hb_seq : &st->last_seq;
+    int *have      = (type == INTERLOCK_MSG_HEARTBEAT) ? &st->have_hb_seq : &st->have_seq;
+    if (*have && hdr.seq <= *last) {
+        return decide(INTERLOCK_REJECT_SEQUENCE, type, hdr.seq,
+                      (float)hdr.seq, (float)*last + 1.0f);
+    }
+    *last = hdr.seq;
+    *have = 1;
+
+    /* Rule 4b: freshness, without synchronised clocks (see interlock_freshness.h).
+     * Only on-time messages are recorded, so a late one cannot skew the reference. */
+    const int64_t excess_us = interlock_fresh_excess(&st->fresh, now_us, sent_us);
+    if (excess_us > (int64_t)lim->max_excess_delay_us) {
+        return decide(INTERLOCK_REJECT_STALE, type, hdr.seq,
+                      (float)excess_us / 1000.0f, (float)lim->max_excess_delay_us / 1000.0f);
+    }
+    interlock_fresh_record(&st->fresh, now_us, sent_us);
+
+    switch (type) {
+    case INTERLOCK_MSG_HEARTBEAT:
+        return decide(INTERLOCK_HEARTBEAT_ACK, type, hdr.seq, (float)excess_us / 1000.0f, 0.0f);
+    case INTERLOCK_MSG_RESET:
+        return decide(INTERLOCK_ACCEPT, type, hdr.seq, 0.0f, 0.0f);
+    default:
+        return check_move(lim, st, &cmd, target);
+    }
 }
 
 const char *interlock_verdict_name(interlock_verdict_t v)
@@ -169,6 +241,30 @@ const char *interlock_verdict_name(interlock_verdict_t v)
         "ACCEPT", "REJECT_MALFORMED", "REJECT_CRC", "REJECT_SEQUENCE",
         "REJECT_DURATION", "REJECT_WORKSPACE", "REJECT_KEEPOUT",
         "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
+        "REJECT_STALE", "REJECT_BUSY", "REJECT_SAFE_STATE",
+        "HEARTBEAT_ACK", "STATUS_ACK",
     };
     return ((unsigned)v < INTERLOCK_VERDICT_COUNT) ? names[v] : "UNKNOWN";
+}
+
+const char *interlock_mode_name(unsigned mode)
+{
+    switch (mode) {
+    case INTERLOCK_MODE_NORMAL:    return "NORMAL";
+    case INTERLOCK_MODE_BRAKING:   return "BRAKING";
+    case INTERLOCK_MODE_SAFE_STOP: return "SAFE_STOP";
+    default:                       return "UNKNOWN";
+    }
+}
+
+const char *interlock_fault_name(unsigned fault)
+{
+    switch (fault) {
+    case INTERLOCK_FAULT_NONE:           return "NONE";
+    case INTERLOCK_FAULT_STARTUP:        return "STARTUP";
+    case INTERLOCK_FAULT_ENABLE_TIMEOUT: return "ENABLE_TIMEOUT";
+    case INTERLOCK_FAULT_HEARTBEAT_LOST: return "HEARTBEAT_LOST";
+    case INTERLOCK_FAULT_VALIDATOR_DOWN: return "VALIDATOR_DOWN";
+    default:                             return "UNKNOWN";
+    }
 }

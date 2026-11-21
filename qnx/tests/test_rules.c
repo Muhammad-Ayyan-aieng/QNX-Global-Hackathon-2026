@@ -1,27 +1,18 @@
 /*
- * Host unit tests for the safety rules (same source that runs on QNX).
- * Build and run with: make test
+ * Host unit tests for the safety rules and the freshness estimator
+ * (the same source that runs on QNX). Build and run with: make test
  */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "interlock_crc32.h"
+#include "interlock_freshness.h"
 #include "interlock_rules.h"
+#include "test_util.h"
 
-static int failures = 0;
-static int checks = 0;
-
-#define EXPECT(cond, ...)                                                    \
-    do {                                                                     \
-        checks++;                                                            \
-        if (!(cond)) {                                                       \
-            failures++;                                                      \
-            printf("FAIL %s:%d: ", __FILE__, __LINE__);                      \
-            printf(__VA_ARGS__);                                             \
-            printf("\n");                                                    \
-        }                                                                    \
-    } while (0)
+static uint64_t now_us = 5000000; /* local clock; advanced by the tests */
+static const uint64_t OFFSET = 1234567; /* host clock differs from local clock */
 
 static interlock_cmd_wire_t make_cmd(uint32_t seq, float x, float y, float z, uint32_t ms)
 {
@@ -31,6 +22,7 @@ static interlock_cmd_wire_t make_cmd(uint32_t seq, float x, float y, float z, ui
     c.version     = INTERLOCK_VERSION;
     c.type        = INTERLOCK_MSG_COMMAND;
     c.seq         = seq;
+    c.sent_us     = now_us - OFFSET - 500;   /* 0.5 ms network delay */
     c.target_m[0] = x;
     c.target_m[1] = y;
     c.target_m[2] = z;
@@ -39,16 +31,39 @@ static interlock_cmd_wire_t make_cmd(uint32_t seq, float x, float y, float z, ui
     return c;
 }
 
-static interlock_verdict_t run(const interlock_limits_t *lim, interlock_state_t *st,
-                              const interlock_cmd_wire_t *c)
+static interlock_ctrl_wire_t make_ctrl(uint16_t type, uint32_t seq, uint64_t delay_us)
 {
-    return interlock_evaluate(lim, st, (const uint8_t *)c, sizeof(*c)).verdict;
+    interlock_ctrl_wire_t c;
+    memset(&c, 0, sizeof(c));
+    c.magic   = INTERLOCK_MAGIC;
+    c.version = INTERLOCK_VERSION;
+    c.type    = type;
+    c.seq     = seq;
+    c.sent_us = now_us - OFFSET - delay_us;
+    c.crc32   = interlock_crc32(&c, offsetof(interlock_ctrl_wire_t, crc32));
+    return c;
 }
 
-#define EXPECT_VERDICT(got, want) \
-    EXPECT((got) == (want), "got %s, want %s", interlock_verdict_name(got), interlock_verdict_name(want))
+/* Evaluate a command; on ACCEPT, emulate the controller executing it. */
+static interlock_verdict_t run(const interlock_limits_t *lim, interlock_state_t *st,
+                               const interlock_cmd_wire_t *c)
+{
+    now_us += 1000;
+    interlock_decision_t d = interlock_evaluate(lim, st, (const uint8_t *)c, sizeof(*c), now_us);
+    if (d.verdict == INTERLOCK_ACCEPT) {
+        memcpy(st->position_m, d.target_m, sizeof(st->position_m));
+    }
+    return d.verdict;
+}
 
-int main(void)
+static interlock_verdict_t run_ctrl(const interlock_limits_t *lim, interlock_state_t *st,
+                                    const interlock_ctrl_wire_t *c)
+{
+    now_us += 1000;
+    return interlock_evaluate(lim, st, (const uint8_t *)c, sizeof(*c), now_us).verdict;
+}
+
+static void test_rules(void)
 {
     interlock_limits_t lim;
     interlock_state_t st;
@@ -58,8 +73,9 @@ int main(void)
     interlock_default_limits(&lim);
 
     /* Wire sizes are part of the protocol contract with the Python host. */
-    EXPECT(sizeof(interlock_cmd_wire_t) == 32, "cmd size %zu", sizeof(interlock_cmd_wire_t));
-    EXPECT(sizeof(interlock_reply_wire_t) == 28, "reply size %zu", sizeof(interlock_reply_wire_t));
+    EXPECT(sizeof(interlock_cmd_wire_t) == 40, "cmd size %zu", sizeof(interlock_cmd_wire_t));
+    EXPECT(sizeof(interlock_ctrl_wire_t) == 24, "ctrl size %zu", sizeof(interlock_ctrl_wire_t));
+    EXPECT(sizeof(interlock_reply_wire_t) == 32, "reply size %zu", sizeof(interlock_reply_wire_t));
 
     /* CRC-32 known answer ("123456789" -> 0xCBF43926), same as zlib.crc32. */
     EXPECT(interlock_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");
@@ -69,11 +85,9 @@ int main(void)
 
     c = make_cmd(1, 0.10f, 0.10f, 0.30f, 1000);   /* d=0.141 m, v=0.28, a=0.57 */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
-    EXPECT(fabsf(st.position_m[0] - 0.10f) < 1e-6f, "position updated on accept");
 
     c = make_cmd(2, -0.30f, 0.10f, 0.30f, 500);   /* d=0.4 m in 0.5 s: v=1.6 */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_VELOCITY);
-    EXPECT(fabsf(st.position_m[0] - 0.10f) < 1e-6f, "position unchanged on reject");
 
     c = make_cmd(3, 0.12f, 0.10f, 0.30f, 100);    /* d=0.02 m in 0.1 s: v=0.4, a=8 */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_ACCEL);
@@ -101,8 +115,8 @@ int main(void)
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_SEQUENCE);
 
     c = make_cmd(10, 0.0f, 0.0f, 0.30f, 2500);
-    EXPECT_VERDICT(interlock_evaluate(&lim, &st, (const uint8_t *)&c, sizeof(c) - 4).verdict,
-                   INTERLOCK_REJECT_MALFORMED);     /* truncated datagram */
+    EXPECT_VERDICT(interlock_evaluate(&lim, &st, (const uint8_t *)&c, sizeof(c) - 4, now_us).verdict,
+                   INTERLOCK_REJECT_MALFORMED);   /* truncated datagram */
 
     c = make_cmd(11, 0.0f, 0.0f, 0.30f, 0);
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_DURATION);
@@ -110,24 +124,163 @@ int main(void)
     c = make_cmd(12, 0.0f, 0.0f, 0.30f, 2500);     /* back home, path avoids zone */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
 
-    /* Target inside the keep-out zone is rejected too. */
-    c = make_cmd(13, 0.30f, 0.0f, 0.30f, 3000);
+    c = make_cmd(13, 0.30f, 0.0f, 0.30f, 3000);    /* target inside the keep-out zone */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_KEEPOUT);
 
+    /* Version 1 messages are refused. */
+    c = make_cmd(14, 0.0f, 0.0f, 0.30f, 2500);
+    c.version = 1;
+    c.crc32 = interlock_crc32(&c, offsetof(interlock_cmd_wire_t, crc32));
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_MALFORMED);
+
+    /* A command sized like a control message is malformed. */
+    c = make_cmd(15, 0.0f, 0.0f, 0.30f, 2500);
+    EXPECT_VERDICT(interlock_evaluate(&lim, &st, (const uint8_t *)&c, 24, now_us).verdict,
+                   INTERLOCK_REJECT_MALFORMED);
+
     /* NULL / empty input must not crash. */
-    EXPECT_VERDICT(interlock_evaluate(&lim, &st, NULL, 0).verdict, INTERLOCK_REJECT_MALFORMED);
+    EXPECT_VERDICT(interlock_evaluate(&lim, &st, NULL, 0, now_us).verdict, INTERLOCK_REJECT_MALFORMED);
+}
 
-    /* Geometry helper. */
-    {
-        const interlock_box_t b = { { 0, 0, 0 }, { 1, 1, 1 } };
-        const float a0[3] = { -1, 0.5f, 0.5f }, a1[3] = { 2, 0.5f, 0.5f };
-        const float b0[3] = { -1, 2, 0.5f },    b1[3] = { 2, 2, 0.5f };
-        const float c0[3] = { 0.5f, 0.5f, 0.5f };
-        EXPECT(interlock_segment_hits_box(a0, a1, &b), "segment through box");
-        EXPECT(!interlock_segment_hits_box(b0, b1, &b), "segment beside box");
-        EXPECT(interlock_segment_hits_box(c0, c0, &b), "point inside box");
+static void test_control_messages(void)
+{
+    interlock_limits_t lim;
+    interlock_state_t st;
+    const float home[3] = { 0.0f, 0.0f, 0.3f };
+    interlock_default_limits(&lim);
+    interlock_state_init(&st, home);
+
+    interlock_ctrl_wire_t hb = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 1, 500);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &hb), INTERLOCK_HEARTBEAT_ACK);
+    hb = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 2, 500);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &hb), INTERLOCK_HEARTBEAT_ACK);
+    hb = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 2, 500);       /* replayed heartbeat */
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &hb), INTERLOCK_REJECT_SEQUENCE);
+
+    /* Heartbeat and command sequences are independent. */
+    interlock_ctrl_wire_t rs = make_ctrl(INTERLOCK_MSG_RESET, 1, 500);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &rs), INTERLOCK_ACCEPT);
+    interlock_cmd_wire_t c = make_cmd(1, 0.0f, 0.0f, 0.30f, 1000); /* shares RESET's sequence */
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_SEQUENCE);
+    c = make_cmd(2, 0.0f, 0.1f, 0.30f, 1000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+
+    /* STATUS is read-only: any sequence, no freshness requirement. */
+    interlock_ctrl_wire_t s1 = make_ctrl(INTERLOCK_MSG_STATUS, 0, 900000);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &s1), INTERLOCK_STATUS_ACK);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &s1), INTERLOCK_STATUS_ACK);
+
+    /* Freshness: 300 ms later than the best-seen delay is stale... */
+    rs = make_ctrl(INTERLOCK_MSG_RESET, 3, 300500);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &rs), INTERLOCK_REJECT_STALE);
+    c = make_cmd(4, 0.0f, 0.0f, 0.30f, 1000);
+    c.sent_us -= 300000;
+    c.crc32 = interlock_crc32(&c, offsetof(interlock_cmd_wire_t, crc32));
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_STALE);
+    /* ...a stale heartbeat does not count as alive... */
+    hb = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 3, 250000);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &hb), INTERLOCK_REJECT_STALE);
+    /* ...and 50 ms late is still acceptable. */
+    c = make_cmd(5, 0.0f, 0.0f, 0.30f, 1000);
+    c.sent_us -= 50000;
+    c.crc32 = interlock_crc32(&c, offsetof(interlock_cmd_wire_t, crc32));
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+}
+
+/* Excess, then record if on time (what the rules do with a 100 ms limit). */
+static int64_t fresh_add(interlock_fresh_t *f, uint64_t now, uint64_t sent)
+{
+    const int64_t e = interlock_fresh_excess(f, now, sent);
+    if (e <= 100000) interlock_fresh_record(f, now, sent);
+    return e;
+}
+
+/* Heartbeats every 50 ms of sender time; the local clock runs `rate` times as
+ * fast as the sender's. Returns the worst excess seen after `settle_us`. */
+static int64_t drift_run(interlock_fresh_t *f, double rate, int steps, uint64_t settle_us,
+                         uint64_t *now_out, uint64_t *sent_out)
+{
+    const uint64_t off = 5000000000ull;
+    int64_t worst = 0;
+    uint64_t now = 0, sent = 0;
+    for (int i = 0; i < steps; i++) {
+        sent = off + (uint64_t)i * 50000u;
+        now  = 1000000u + (uint64_t)((double)i * 50000.0 * rate) + 500u + (uint64_t)((i * 7) % 3) * 300u;
+        const int64_t e = fresh_add(f, now, sent);
+        if (now - 1000000u >= settle_us && e > worst) worst = e;
     }
+    *now_out = now;
+    *sent_out = sent;
+    return worst;
+}
 
-    printf("%d/%d checks passed\n", checks - failures, checks);
-    return failures ? 1 : 0;
+static void test_freshness(void)
+{
+    interlock_fresh_t f;
+    uint64_t now, sent;
+    const uint64_t off = 987654321ull;
+
+    /* Constant offset: lateness is measured against the best recent delivery. */
+    interlock_fresh_init(&f);
+    EXPECT(fresh_add(&f, 1000000, 1000000 - off - 800) == 0, "first sample has no excess");
+    EXPECT(fresh_add(&f, 1010000, 1010000 - off - 500) == 0, "faster sample becomes new reference");
+    EXPECT(fresh_add(&f, 1020000, 1020000 - off - 2500) == 2000, "2 ms later than best");
+
+    /* Sender clock ahead of ours (negative samples) still works. */
+    interlock_fresh_init(&f);
+    EXPECT(fresh_add(&f, 100, 100 + off) == 0, "negative offset, first");
+    EXPECT(fresh_add(&f, 200, 200 + off - 7000) == 7000, "negative offset, 7 ms late");
+
+    /* Local clock 9 % fast (measured on QNX in QEMU-in-WSL2): on-time messages
+     * must stay well under the 100 ms limit, and a 300 ms late one is caught. */
+    interlock_fresh_init(&f);
+    int64_t worst = drift_run(&f, 1.09, 200, 0, &now, &sent);
+    EXPECT(worst < 60000, "9%% fast clock, whole run: worst excess %lld us", (long long)worst);
+    interlock_fresh_init(&f);
+    worst = drift_run(&f, 1.09, 200, 1000000, &now, &sent);
+    EXPECT(worst < 3000, "9%% fast clock after 1 s of history: worst excess %lld us", (long long)worst);
+    EXPECT(f.last_drift > 0.08 && f.last_drift < 0.10, "drift estimate %.4f", f.last_drift);
+    /* 300 ms of extra local delay: once the 9 % rate difference is removed this
+     * is about 300 * (1 - 0.09) = 273 ms of lateness - far above the limit. */
+    const int64_t late = interlock_fresh_excess(&f, now + 54500 + 300000, sent + 50000);
+    EXPECT(late > 260000 && late < 290000, "300 ms late detected under drift: %lld us", (long long)late);
+
+    /* Local clock 9 % slow. */
+    interlock_fresh_init(&f);
+    worst = drift_run(&f, 0.91, 200, 1000000, &now, &sent);
+    EXPECT(worst < 3000, "9%% slow clock after 1 s: worst excess %lld us", (long long)worst);
+
+    /* A stale message is not recorded, so it cannot poison the reference. */
+    interlock_fresh_init(&f);
+    drift_run(&f, 1.0, 40, 0, &now, &sent);
+    EXPECT(fresh_add(&f, now + 50000 + 300000, sent + 50000) > 100000, "stale message detected");
+    EXPECT(fresh_add(&f, now + 100000, sent + 100000) < 2000, "next on-time message still fine");
+
+    /* History older than 2 s expires (documented limitation: only changes in
+     * delay are detected; a permanently slow link is caught by the heartbeat). */
+    EXPECT(interlock_fresh_excess(&f, now + 100000 + 2500000 + 500000, sent + 2600000) == 0,
+           "history expires after 2 s");
+}
+
+static void test_geometry(void)
+{
+    const interlock_box_t b = { { 0, 0, 0 }, { 1, 1, 1 } };
+    const float a0[3] = { -1, 0.5f, 0.5f }, a1[3] = { 2, 0.5f, 0.5f };
+    const float b0[3] = { -1, 2, 0.5f },    b1[3] = { 2, 2, 0.5f };
+    const float c0[3] = { 0.5f, 0.5f, 0.5f };
+    EXPECT(interlock_segment_hits_box(a0, a1, &b), "segment through box");
+    EXPECT(!interlock_segment_hits_box(b0, b1, &b), "segment beside box");
+    EXPECT(interlock_segment_hits_box(c0, c0, &b), "point inside box");
+}
+
+void test_motion_all(void); /* test_motion.c */
+
+int main(void)
+{
+    test_rules();
+    test_control_messages();
+    test_freshness();
+    test_geometry();
+    test_motion_all();
+    return test_report();
 }

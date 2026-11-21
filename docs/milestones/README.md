@@ -10,7 +10,7 @@ leave the visual parts (simulator and dashboard) for later.
 |---|---|---|---|---|
 | M0 | [Environment and toolchain](M0-environment.md) | QNX 8.0 builds and boots on our Windows laptop | ✅ Done | Nov 21 |
 | M1 | [Safety core on QNX 8.0](M1-safety-core.md) | QNX accepts or rejects proposed moves, end to end | ✅ Done | Nov 21 |
-| M2 | [Fail-safe runtime](M2-fail-safe-runtime.md) | Robot stops safely when the AI or Interlock fails | Planned | Nov 24–30 |
+| M2 | [Fail-safe runtime](M2-fail-safe-runtime.md) | Robot stops safely when the AI or Interlock fails | ✅ Done | Nov 21 (planned Nov 24–30) |
 | M3 | [Robot simulator and AI planner](M3-simulator-and-planner.md) | A real AI drives a simulated arm through Interlock | Planned | Dec 1–5 |
 | M4 | [Fault injection and real-time evidence](M4-fault-injection-and-evidence.md) | Repeatable fault tests and timing proof under load | Planned | Dec 6–9 |
 | M5 | [Dashboard and product polish](M5-dashboard.md) | Live view of decisions, health and timing | Planned | Dec 10–12 |
@@ -46,7 +46,7 @@ the original project plan.
 | Interlock validates movement limits | M1 | ✅ |
 | Interlock rejects dangerous commands | M1 | ✅ |
 | The simulator executes only approved commands | M3 | Planned |
-| A missing AI heartbeat triggers the safe state | M2 | Planned |
+| A missing AI heartbeat triggers the safe state | M2 | ✅ |
 | At least three fault scenarios are demonstrated | M1 (13 scripted), M4 (live) | ✅ scripted |
 | Command-validation timing is measured and shown | M1 (measured), M5 (shown) | ✅ measured |
 

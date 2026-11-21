@@ -7,8 +7,8 @@ echo "--- processes"
 pidin | grep -E "  pid|interlock"
 echo "--- registered names (/dev/name/local)"
 ls /dev/name/local/ 2>&1
-echo "--- /data/interlock/validator.log"
-cat /data/interlock/validator.log 2>&1
-echo "--- /data/interlock/gateway.log"
-cat /data/interlock/gateway.log 2>&1
+for f in controller watchdog validator gateway; do
+  echo "--- /data/interlock/$f.log (last 15 lines)"
+  tail -15 /data/interlock/$f.log 2>&1
+done
 ' < /dev/null

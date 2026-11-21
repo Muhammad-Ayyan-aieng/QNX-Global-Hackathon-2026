@@ -6,90 +6,105 @@
    UNTRUSTED                          TRUSTED (QNX 8.0)                         PHYSICAL
 ┌──────────────┐  proposes   ┌──────────────────────────────────┐  executes   ┌─────────┐
 │  AI planner  │ ──────────► │  Interlock RT safety supervisor  │ ──────────► │  Robot  │
-│  (any model) │ ◄────────── │  decides: ACCEPT / REJECT+reason │             │  (sim)  │
+│  (any model) │ ◄────────── │  decides, executes, and stops    │             │  (sim)  │
 └──────────────┘   verdict   └──────────────────────────────────┘             └─────────┘
 ```
 
 **AI may propose what a robot should do. It must never have unrestricted authority to
-execute it.** Interlock RT is the only path from the AI to the robot, and it runs on a
-real-time operating system, separate from the AI.
+execute it.** Interlock RT is the only path from the AI to the robot. It runs on a real-time
+operating system, separate from the AI, and the robot is **safe by default**: it moves only
+while Interlock keeps actively allowing it to.
 
 ## Trust boundary
 
 | Zone | Contains | Trusted? | Why |
 |---|---|---|---|
-| Host | AI planner, simulator, dashboard | ❌ No | AI output is unpredictable, and these parts can change freely |
-| QNX edge | `interlock_gateway` | ❌ No | It touches the network, so it only forwards bytes and makes no decisions |
-| QNX core | `interlock_validator` (M1), controller and watchdog (M2) | ✅ Yes | Small, deterministic, isolated in separate processes, never on the network |
+| Host | AI planner, simulator, dashboard | ❌ No | AI output is unpredictable, and these parts change freely |
+| QNX edge | `interlock_gateway` | ❌ No | It touches the network, so it only forwards bytes and decides nothing |
+| QNX core | validator, controller, watchdog | ✅ Yes | Small, deterministic, isolated processes, never on the network |
+| QNX diagnostics | `interlock_monitor` (`/dev/interlock`) | read-only | Can observe, cannot change anything |
 
-The gateway is deliberately "dumb". It does not parse commands, so a bug in its network
-handling cannot turn into a wrong safety decision.
-
-## Current architecture (end of M1)
+## Current architecture (end of M2)
 
 ```
-Host (WSL)                         QNX 8.0 target (QEMU + KVM)
-───────────────────                ─────────────────────────────────────────────────────
-interlock_client.py ─UDP:5555─►  interlock_gateway (SCHED_FIFO 30)
-                                     │ name_open("interlock_validator")
-                                     │ MsgSend(raw datagram)  ── blocks until reply ──┐
-                                     ▼                                                │
-                                  interlock_validator (SCHED_FIFO 40)                 │
-                                     name_attach → /dev/name/local/interlock_validator│
-                                     MsgReceive → interlock_evaluate() → MsgReply ────┘
-                                     ClockCycles() around the evaluation
-                  ◄─UDP reply──  gateway sends the 28-byte reply back to the sender
+Host (WSL)                              QNX 8.0 target (QEMU + KVM)
+──────────                              ────────────────────────────────────────────────────────────────
+planner ─UDP:5555 cmd/reset/status─►  gateway (30) ──MsgSend EVALUATE──► validator (40)
+        ─UDP:5555 heartbeat 20 Hz──►    forwards bytes,                    checks rules (ClockCycles timed)
+        ◄────────── 32-byte reply ───   fails closed                        │ MsgSend STATUS / EXECUTE / RESET
+                                                                            ▼
+                                        watchdog (60) ◄─pulse HEARTBEAT─  controller (50)
+                                          100 Hz timer                      1 kHz timer, owns robot state,
+                                          PING validator ─────────────►     executes moves, brakes if ENABLE stops
+                                          pulse ENABLE / FAULT ──────────►  ▲
+                                                                            │ MsgSend STATUS
+                                        monitor (10): resmgr /dev/interlock ┘     $ cat /dev/interlock
 ```
 
-### One command, step by step
+| Process | Priority | Job | Talks via |
+|---|---|---|---|
+| `interlock_watchdog` | 60 | Every 10 ms: heartbeat fresh? validator alive? → ENABLE, or FAULT and silence | timer pulse, `MsgSendPulse` |
+| `interlock_controller` | 50 | Owns position and speed; 1 kHz motion loop; executes moves; brakes on fault | timer pulse, `MsgReceive`/`MsgReply` |
+| `interlock_validator` | 40 | Applies the rules to every message; asks the controller to act | `MsgReceive`, `MsgSend`, `MsgSendPulse` |
+| `interlock_gateway` | 30 | UDP ↔ QNX message passing; fails closed | sockets, `MsgSend` |
+| `interlock_monitor` | 10 | Resource manager: `/dev/interlock` live status, read-only | `resmgr_attach`, `MsgSend` |
 
-1. The host sends a 32-byte command datagram to UDP port 5555.
-2. `interlock_gateway` receives it with `recvfrom()` and wraps the bytes, unchanged, in an
-   `interlock_ipc_eval_t` message.
-3. The gateway calls `MsgSend()`. The QNX kernel copies the message into the validator and
+Priorities go from "closest to safety" (highest) to "talks to the outside world" and
+"diagnostics" (lowest).
+
+### One move, step by step
+
+1. The planner sends a 40-byte COMMAND to UDP port 5555.
+2. The gateway wraps the bytes, unchanged, and calls `MsgSend()` to the validator. The kernel
    blocks the gateway until the reply comes back.
-4. `interlock_validator` wakes in `MsgReceive()`, reads `ClockCycles()`, runs
-   `interlock_evaluate()`, and reads `ClockCycles()` again.
-5. It builds a 28-byte reply (verdict, measured value, limit, time in ns, CRC) and calls
-   `MsgReply()`.
-6. The gateway wakes up with the reply and sends it back to the host with `sendto()`.
-7. If step 3 fails because the validator is missing or dead, the gateway replies
-   `REJECT_UNAVAILABLE` itself. It **fails closed**.
+3. The validator asks the controller for its STATUS (`MsgSend`) to get the **real** position.
+4. It runs the rules (size, CRC, values, sequence, freshness, duration, workspace, keep-out path,
+   velocity, acceleration), timed with `ClockCycles()`.
+5. If they all pass, it sends EXECUTE to the controller. The controller refuses if it is braking,
+   stopped, without a fresh ENABLE, or busy.
+6. The validator replies with the verdict plus the controller's mode and fault. The gateway sends
+   it back over UDP.
+7. The controller moves the robot along the triangular profile, one 1 ms tick at a time.
 
-### Why message passing makes this simple
+### What happens when something fails
 
-`MsgSend` / `MsgReceive` / `MsgReply` is QNX's native IPC. It is synchronous: the sender
-waits for the answer, and the receiver handles requests in priority order. There are no shared
-queues, no locks between the processes, and no polling. The kernel also lends the client's
-priority to the server while it works on that client's request (priority inheritance). This
-prevents priority inversion between Interlock's processes.
+| Failure | Who notices | How fast (measured) | Result |
+|---|---|---|---|
+| AI planner stops (crash, hang, network loss) | Watchdog: heartbeat older than 200 ms | 202–206 ms after the last heartbeat | FAULT pulse → controller brakes in the same ms → SAFE_STOP |
+| Validator crashes or is killed | Watchdog: PING pulse fails (channel destroyed) | ≤ one 10 ms check | Controller brakes; gateway answers `REJECT_UNAVAILABLE` |
+| Watchdog crashes or is starved | Controller: no ENABLE for 30 ms | 30 ms | Controller brakes on its own (dead-man) |
+| Controller crashes | Validator: `MsgSend` fails | Next message | Every command rejected (`REJECT_UNAVAILABLE`); with no controller, nothing drives motion |
+| Late or replayed message | Validator rules | Per message | `REJECT_STALE` / `REJECT_SEQUENCE` |
+| Power-up | — | — | Starts in SAFE_STOP; needs heartbeats + RESET |
 
-## Target architecture (after M2–M5)
+### Why QNX message passing makes this simple
+
+`MsgSend` / `MsgReceive` / `MsgReply` is QNX's native IPC: synchronous, copy-based and
+priority-aware. Pulses add small non-blocking notifications, and timers deliver pulses too. So
+**every process is one `MsgReceive()` loop**: no threads, no locks, no shared memory, no signal
+handlers. When a process dies, the kernel destroys its channel, which the others notice the
+next time they talk to it. That is the liveness check.
+
+**Priority inheritance:** a QNX server handles each message at the priority of whoever sent it.
+That avoids priority inversion, and it also means the validator runs at 30 when checking a
+gateway request and at 60 when receiving a watchdog PING. This is why `pidin` can show it at 60.
+M4 measures whether fixed server priorities (`_NTO_CHF_FIXED_PRIORITY`) behave better under load.
+
+## Target architecture (M3–M5)
 
 ```
-Host                                QNX 8.0 target
-────                                ──────────────────────────────────────────────────────
-AI planner ─cmd/heartbeat─► gateway (30) ─MsgSend──► validator (40) ─approved─► controller (50)
-                              │                                                  1 kHz loop
-                              └─heartbeat pulse─► watchdog (60) ─enable pulse──►  │ owns state
-                                                     no pulse ⇒ controller brakes  │
-Simulator  ◄──────────── telemetry ───────────────────────────────────────────────┘
-Dashboard  ◄── verdicts + /dev/interlock/{status,stats,limits} (resource manager)
+Task text ─► AI planner ─commands+heartbeats─► Interlock RT on QNX ─telemetry─► simulator (draws only QNX state)
+                ▲                                     │                    └──► dashboard (+ /dev/interlock)
+                └──── verdicts + reasons ◄────────────┘
 ```
 
-| Process | Priority | Job |
-|---|---|---|
-| watchdog | 60 | Watches AI heartbeats and process liveness; sends enable pulses |
-| controller | 50 | Owns the robot state; runs the motion loop; brakes when enable stops |
-| validator | 40 | Applies the safety rules to proposed moves |
-| gateway | 30 | Network edge; forwards bytes; fails closed |
-
-Priorities go from "most important to safety" (highest) to "talks to the outside world"
-(lowest).
+* **M3:** a real AI planner and a simulator that only shows what the QNX controller reports.
+* **M4:** fault injection at scale, CPU-load tests, the cold-start fix and fixed priorities.
+* **M5:** a live dashboard.
 
 ## Deployment
 
 | Where | What runs | How it gets there |
 |---|---|---|
 | WSL Ubuntu 24.04 | Build (`qcc`), host tools (Python), QEMU | Installed in [M0](milestones/M0-environment.md) |
-| QNX 8.0 VM (`interlock`, 192.168.122.x) | Interlock processes in `/data/interlock` | `scripts/run_milestone1.sh` (scp + ssh) |
+| QNX 8.0 VM (`interlock`, 192.168.122.x) | 5 Interlock processes in `/data/interlock`, logs next to them | `scripts/deploy.sh` (build, stop, scp, start in order) |

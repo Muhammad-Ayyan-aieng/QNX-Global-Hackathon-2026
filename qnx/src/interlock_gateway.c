@@ -45,6 +45,8 @@ static void unavailable_reply(interlock_reply_wire_t *r)
     r->magic   = INTERLOCK_MAGIC;
     r->version = INTERLOCK_VERSION;
     r->verdict = INTERLOCK_REJECT_UNAVAILABLE;
+    r->mode    = INTERLOCK_MODE_UNKNOWN;
+    r->fault   = INTERLOCK_FAULT_UNKNOWN;
     r->crc32   = interlock_crc32(r, offsetof(interlock_reply_wire_t, crc32));
 }
 

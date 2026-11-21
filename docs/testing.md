@@ -1,72 +1,89 @@
 # Testing
 
-We test at three levels. Each level answers a different question.
+We test at four levels. Each level answers a different question.
 
 | Level | Question | Where it runs | Command |
 |---|---|---|---|
-| 1. Unit tests | Are the rules correct? | Host, plain gcc | `make -C qnx test` |
-| 2. End-to-end scenarios | Does it work on real QNX, through the network and message passing? | QNX 8.0 target + host client | `bash scripts/run_milestone1.sh` |
-| 3. Fault injection and load (M4) | Does it stay correct and fast when things go wrong or the CPU is busy? | QNX 8.0 target | Planned |
+| 1. Unit tests | Are the rules, freshness estimator and motion maths correct? | Host, plain gcc | `make -C qnx test` |
+| 2. Rule scenarios | Does every rule work on real QNX, through the network and message passing? | QNX 8.0 target + host | `bash scripts/run_milestone1.sh` |
+| 3. Fail-safe scenarios | Does the robot stay safe when the AI or Interlock itself fails? | QNX 8.0 target + host | `bash scripts/run_milestone2.sh` |
+| 4. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | Planned |
 
-## 1. Unit tests
+## 1. Unit tests: 64/64
 
-File: [`qnx/tests/test_rules.c`](../qnx/tests/test_rules.c). It compiles the **same**
-`interlock_rules.c` and `interlock_crc32.c` that run on QNX.
+Files: [`test_rules.c`](../qnx/tests/test_rules.c), [`test_motion.c`](../qnx/tests/test_motion.c).
+They compile the **same** pure-C sources that run on QNX (rules, CRC, freshness, motion).
 
-| What is checked | Examples |
+| Area | What is checked |
 |---|---|
-| Protocol contract | Command is exactly 32 bytes, reply exactly 28 |
-| CRC-32 known answer | `"123456789"` → `0xCBF43926` (the standard check value; equals `zlib.crc32`) |
-| Every verdict | All 13 scenarios below, plus a target *inside* the keep-out zone |
-| State handling | Position updates on ACCEPT and stays the same on REJECT |
-| Robustness | NULL or empty input does not crash |
-| Geometry | Segment through a box, beside a box, a point inside a box |
+| Protocol contract | Sizes: command 40 B, control 24 B, reply 32 B. CRC-32 check value `0xCBF43926`. |
+| Every rule verdict | The 13 scenarios below, a target inside the keep-out zone, v1 messages refused, wrong sizes refused, NULL input |
+| Control messages | Heartbeat ACK, heartbeat replay, separate heartbeat/command sequences, RESET, STATUS needs no sequence or freshness |
+| Freshness | 300 ms late → STALE (command, reset, heartbeat); 50 ms late → OK; **+9 % and −9 % clock drift** stay under 3 ms after 1 s; a late message under drift is still caught; late messages are not recorded; history expires after 2 s |
+| Motion | Ends exactly at the target; peak speed 2d/T; half time = half distance; braking time v/a and distance v²/2a; braking stays on the segment; weak brake never overshoots; busy refusal |
+| Geometry | Segment through, beside and inside a box |
 
-**Result (Nov 21, gcc 13.3, WSL):** `23/23 checks passed`, with no compiler warnings
-(`-Wall -Wextra`).
+**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 64/64 checks passed.**
 
-## 2. End-to-end scenarios on QNX
+## 2. Rule scenarios on QNX: 13/13
 
-File: [`host/interlock_client.py`](../host/interlock_client.py). The scenarios run in a fixed
-order because the robot position carries over from one to the next.
+File: [`host/interlock_client.py`](../host/interlock_client.py). Since M2 the client first starts
+heartbeats and sends RESET (the robot is safe by default), and it waits for each accepted move to
+finish, because the controller really executes it.
 
-| # | Scenario | Expected | Tests rule |
-|---|---|---|---|
-| 1 | Valid move | ACCEPT | All checks pass |
-| 2 | 0.4 m in 0.5 s | REJECT_VELOCITY | Derived velocity |
-| 3 | 0.02 m in 0.1 s | REJECT_ACCEL | Derived acceleration (velocity is fine) |
-| 4 | Target x = 0.9 m | REJECT_WORKSPACE | Workspace |
-| 5 | Reposition | ACCEPT | Sets up scenario 7 |
-| 6 | Reposition | ACCEPT | Sets up scenario 7 |
-| 7 | Both ends legal, path crosses the zone | REJECT_KEEPOUT | Path check |
-| 8 | One CRC bit flipped | REJECT_CRC | Integrity |
-| 9 | NaN coordinate with a valid CRC | REJECT_MALFORMED | Value check after CRC |
-| 10 | Old sequence number 6 replayed | REJECT_SEQUENCE | Replay protection |
-| 11 | Packet 4 bytes short | REJECT_MALFORMED | Size check |
-| 12 | Duration 0 | REJECT_DURATION | Duration bounds |
-| 13 | Return home | ACCEPT | Path avoids the zone |
+| # | Scenario | Expected |
+|---|---|---|
+| 1 | Valid move | ACCEPT |
+| 2 | 0.4 m in 0.5 s | REJECT_VELOCITY |
+| 3 | 0.02 m in 0.1 s | REJECT_ACCEL |
+| 4 | Target x = 0.9 m | REJECT_WORKSPACE |
+| 5, 6 | Repositioning moves | ACCEPT |
+| 7 | Both ends legal, path crosses the zone | REJECT_KEEPOUT |
+| 8 | One CRC bit flipped | REJECT_CRC |
+| 9 | NaN coordinate with a valid CRC | REJECT_MALFORMED |
+| 10 | Exact replay of scenario 6's packet | REJECT_SEQUENCE |
+| 11 | Packet 4 bytes short | REJECT_MALFORMED |
+| 12 | Duration 0 | REJECT_DURATION |
+| 13 | Return home | ACCEPT |
 
-The client also checks the **reply's** magic and CRC, so a corrupted reply counts as a failure,
-not a pass.
+**Result (Nov 21, QNX 8.0 x86_64, QEMU/KVM): 13/13**, on both the M1 and the final M2 builds.
+Validation time per decision: 35–1,545 ns on the M2 build.
 
-**Result (Nov 21, QNX 8.0 x86_64, QEMU/KVM, 2 vCPUs):** `13/13 scenarios behaved as expected`.
-Validation time per decision: 75–2,272 ns; average 973 ns over the first 10. Full table in
-[M1 results](milestones/M1-safety-core.md#7-results).
+## 3. Fail-safe scenarios on QNX: 18/18
 
-## 3. How to read the timing numbers
+File: [`host/fault_demo.py`](../host/fault_demo.py). It needs a fresh deploy and SSH access (to
+kill and restart the validator).
 
-* `validate_ns` is measured **inside the validator**, around `interlock_evaluate()` only. It
-  does not include network or message-passing time.
-* The numbers come from QEMU with KVM. They show the cost of the logic and are repeatable, but
-  they are not a hard real-time guarantee.
-* The first decision after a fresh boot was once 524 µs because of first-touch page faults.
-  M4 will remove that and measure before and after.
+| ID | Scenario | Checks |
+|---|---|---|
+| F1 | Safe by default | Move and RESET refused before any heartbeat |
+| F2 | Recovery | RESET accepted once heartbeats are fresh |
+| F3 | Stale command | Sent 300 ms "ago" → REJECT_STALE |
+| F4 | Busy | Second move during the first → REJECT_BUSY |
+| F5 | AI silent mid-move | Braking seen, SAFE_STOP reached, braking within timeout + 100 ms, moves and RESET refused while silent, RESET accepted after recovery |
+| F6 | Validator killed mid-move | Gateway fails closed, controller log shows VALIDATOR_DOWN → BRAKING → SAFE_STOP, recovery after restart |
+
+**Result (Nov 21): 18/18 checks passed** (twice, before and after adding the resource manager).
+Key numbers are in [M2 results](milestones/M2-fail-safe-runtime.md#7-results).
+
+## 4. How to read the timing numbers
+
+* `validate_ns` is measured **inside the validator**, around the rule check only. It does not
+  include network or message-passing time.
+* Detection and braking times come from QNX logs stamped with the system-wide `CLOCK_MONOTONIC`,
+  so they can be compared between processes.
+* **The environment matters:** QEMU runs inside WSL2, which is itself a VM. We measured QNX's clock
+  running 7–9 % apart from the host's, and the 1 ms control loop showing a worst period of
+  5.67 ms (37 overruns in 17,479 ticks). These numbers describe the test environment. They are
+  not a claim about QNX on real hardware.
+* The first decision after a fresh boot was once 524 µs because of first-touch page faults. M4
+  will remove that and measure before and after.
 
 ## Planned (M4)
 
 * Repeated fault runs with detection rates and time distributions (min, median, p99, max).
-* Control-loop jitter with and without CPU load on QNX.
+* Control-loop jitter with and without CPU load, with default and fixed server priorities.
 * Random fuzzing: no random input may ever be accepted or crash a process.
-* A false-rejection check on a large set of random valid moves.
+* False-rejection check on a large set of random valid moves.
 
 Results will be saved in `results/` and summarised here.

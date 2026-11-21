@@ -33,12 +33,13 @@ places. Keeping the edge "dumb" means all safety logic is in one small, tested p
 **Why:** a missing safety check must never mean "allowed". Queued commands would be stale by
 the time they ran.
 
-### D5. Safe by default with enable signals (planned, M2)
-**Decision:** the controller moves only while it receives regular enable pulses. Silence
-means brake.
+### D5. Safe by default with enable signals (M2)
+**Decision:** the controller moves only while it receives ENABLE pulses (every 10 ms). Silence
+for 30 ms means brake. It also starts in SAFE_STOP after power-up.
 **Alternatives:** send an explicit "stop" message on faults.
 **Why:** an explicit stop can be lost, along with whatever failed. A dead-man design covers
-faults we did not foresee.
+faults we did not foresee. We still send a FAULT pulse as a fast path (braking starts in the
+same millisecond), but safety never depends on it arriving.
 
 ## Safety logic
 
@@ -118,3 +119,46 @@ does not use. Make and scripts also work the same for judges.
 
 ### D20. MIT license (M0)
 **Why:** short, permissive and detected by GitHub, as the hackathon requires.
+
+## Fail-safe runtime (M2)
+
+### D21. The controller owns the robot state (M2)
+**Decision:** position and speed live in `interlock_controller`. The validator reads them through
+STATUS before every check and never changes them.
+**Alternatives:** keep tracking the position in the validator (as in M1).
+**Why:** one owner, no copies to drift apart. The rules always check against where the robot
+really is, including after braking.
+
+### D22. Braking stays on the approved segment (M2)
+**Decision:** brake at the maximum deceleration along the segment being executed, clamped to its
+end.
+**Alternatives:** stop "in place" instantly; brake along any direction.
+**Why:** an instant stop is physically impossible. Braking along the validated path is the only
+motion guaranteed to stay inside checked space, including the keep-out check.
+
+### D23. Heartbeats pass through the validator (M2)
+**Decision:** the gateway forwards heartbeats like any other message; the validator checks them
+and pulses the watchdog.
+**Alternatives:** the gateway pulses the watchdog directly.
+**Why:** keeps the gateway "dumb" (D3). A forged, replayed or stale heartbeat can never keep a dead
+planner alive.
+
+### D24. Validator liveness by pulse, not by process list (M2)
+**Decision:** the watchdog sends a PING pulse every 10 ms; failure means the validator is gone.
+**Why:** QNX destroys a dead process's channel, so this is immediate and needs no polling of
+`/proc`.
+
+### D25. Drift-tolerant freshness (M2)
+**Decision:** lateness is measured against a least-squares line (offset + drift rate) through
+the last 2 s of on-time messages; only on-time messages are recorded.
+**Alternatives:** synchronise clocks (NTP or PTP); assume a constant offset (our first version).
+**Why:** clock synchronisation adds a dependency and would itself need protecting. The constant
+offset version **failed in testing**: QNX in QEMU-in-WSL2 and the host ran 7–9 % apart, so after
+about 1 s everything looked stale. The line fit handles that and keeps rejecting 300 ms late
+messages.
+
+### D26. Status as a read-only resource manager (M2)
+**Decision:** `/dev/interlock`, mode 0444, served by a priority-10 process.
+**Alternatives:** a custom status tool; a writable control file.
+**Why:** `cat` works on any QNX target with nothing to install. Read-only means limits cannot be
+changed at runtime from outside, and low priority means diagnostics never compete with safety.

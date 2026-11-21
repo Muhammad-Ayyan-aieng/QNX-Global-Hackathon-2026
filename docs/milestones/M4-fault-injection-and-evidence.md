@@ -50,6 +50,13 @@ the core argument for using a real-time OS.
    registering the name, so the first real command is not the first execution.
 5. **Optional baseline:** run the same validator code on Linux in WSL as a contrast, clearly
    labelled as a comparison, not a benchmark claim.
+6. **Fixed server priorities:** compare QNX's default priority inheritance with
+   `_NTO_CHF_FIXED_PRIORITY` channels under load (found in M2: the validator runs at its
+   client's priority).
+7. **Account for the environment:** M2 measured QNX's clock running 7–9 % apart from the host,
+   and a worst 1 ms loop period of 5.67 ms, in QEMU nested inside WSL2. Report environment
+   jitter separately from Interlock's own behaviour, and compare with a Raspberry Pi 5 if one
+   becomes available.
 
 ## 5. Technology and why
 

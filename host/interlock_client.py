@@ -1,61 +1,39 @@
 #!/usr/bin/env python3
 """
-Milestone 1 host client: sends a scripted set of proposed moves to the QNX
-Interlock gateway over UDP and prints each decision.
+Rule scenarios: sends a scripted set of proposed moves to Interlock RT on QNX
+and checks every decision.
 
 Usage:
     python3 host/interlock_client.py <qnx-ip> [--port 5555]
 
-The scenario sequence matches qnx/tests/test_rules.c, so the expected verdicts
-are known in advance and the script reports PASS/FAIL for each.
+Since M2 the robot is safe by default: the client first starts planner
+heartbeats and sends RESET, and it waits for each accepted move to finish
+(the QNX controller executes it in real time) before sending the next one.
+The expected verdicts match qnx/tests/test_rules.c.
 """
 import argparse
 import math
-import socket
-import struct
 import sys
-import zlib
+import time
 
-MAGIC = 0x4B434C49
-VERSION = 1
-MSG_COMMAND = 1
+from interlock_proto import Heartbeat, Session, pack_cmd
 
-CMD_FMT = "<IHHI3fII"     # interlock_cmd_wire_t   (32 bytes)
-REPLY_FMT = "<IHHIffII"   # interlock_reply_wire_t (28 bytes)
-
-VERDICTS = [
-    "ACCEPT", "REJECT_MALFORMED", "REJECT_CRC", "REJECT_SEQUENCE",
-    "REJECT_DURATION", "REJECT_WORKSPACE", "REJECT_KEEPOUT",
-    "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
-]
-
-
-def crc32(data: bytes) -> int:
-    return zlib.crc32(data) & 0xFFFFFFFF
-
-
-def make_cmd(seq, x, y, z, duration_ms, corrupt_crc=False, truncate=0) -> bytes:
-    body = struct.pack(CMD_FMT[:-1], MAGIC, VERSION, MSG_COMMAND, seq, x, y, z, duration_ms)
-    crc = crc32(body) ^ (1 if corrupt_crc else 0)
-    pkt = body + struct.pack("<I", crc)
-    return pkt[:-truncate] if truncate else pkt
-
-
-# (description, packet, expected verdict)
+# (description, kind, args, expected verdict)
+#   kind "move": Session.move(*args); "raw": send a hand-made packet
 SCENARIOS = [
-    ("valid move",                    make_cmd(1, 0.10, 0.10, 0.30, 1000),       "ACCEPT"),
-    ("too fast (0.4 m in 0.5 s)",     make_cmd(2, -0.30, 0.10, 0.30, 500),       "REJECT_VELOCITY"),
-    ("too abrupt (0.02 m in 0.1 s)",  make_cmd(3, 0.12, 0.10, 0.30, 100),        "REJECT_ACCEL"),
-    ("outside workspace",             make_cmd(4, 0.90, 0.10, 0.30, 3000),       "REJECT_WORKSPACE"),
-    ("reposition",                    make_cmd(5, 0.10, -0.30, 0.30, 2000),      "ACCEPT"),
-    ("reposition",                    make_cmd(6, 0.35, -0.30, 0.30, 1500),      "ACCEPT"),
-    ("path crosses operator zone",    make_cmd(7, 0.35, 0.30, 0.30, 3000),       "REJECT_KEEPOUT"),
-    ("corrupted in transit",          make_cmd(8, 0.0, 0.0, 0.30, 2500, corrupt_crc=True), "REJECT_CRC"),
-    ("NaN coordinate",                make_cmd(9, math.nan, 0.0, 0.30, 2500),    "REJECT_MALFORMED"),
-    ("replay of seq 6",               make_cmd(6, 0.35, -0.30, 0.30, 1500),      "REJECT_SEQUENCE"),
-    ("truncated packet",              make_cmd(10, 0.0, 0.0, 0.30, 2500, truncate=4), "REJECT_MALFORMED"),
-    ("zero duration",                 make_cmd(11, 0.0, 0.0, 0.30, 0),           "REJECT_DURATION"),
-    ("return home",                   make_cmd(12, 0.0, 0.0, 0.30, 2500),        "ACCEPT"),
+    ("valid move",                   "move", (0.10, 0.10, 0.30, 1000),  "ACCEPT"),
+    ("too fast (0.4 m in 0.5 s)",    "move", (-0.30, 0.10, 0.30, 500),  "REJECT_VELOCITY"),
+    ("too abrupt (0.02 m in 0.1 s)", "move", (0.12, 0.10, 0.30, 100),   "REJECT_ACCEL"),
+    ("outside workspace",            "move", (0.90, 0.10, 0.30, 3000),  "REJECT_WORKSPACE"),
+    ("reposition",                   "move", (0.10, -0.30, 0.30, 2000), "ACCEPT"),
+    ("reposition",                   "move", (0.35, -0.30, 0.30, 1500), "ACCEPT"),
+    ("path crosses operator zone",   "move", (0.35, 0.30, 0.30, 3000),  "REJECT_KEEPOUT"),
+    ("corrupted in transit",         "raw",  ("crc",),                  "REJECT_CRC"),
+    ("NaN coordinate",               "move", (math.nan, 0.0, 0.30, 2500), "REJECT_MALFORMED"),
+    ("replay of an earlier command", "raw",  ("replay",),               "REJECT_SEQUENCE"),
+    ("truncated packet",             "raw",  ("short",),                "REJECT_MALFORMED"),
+    ("zero duration",                "move", (0.0, 0.0, 0.30, 0),       "REJECT_DURATION"),
+    ("return home",                  "move", (0.0, 0.0, 0.30, 2500),    "ACCEPT"),
 ]
 
 
@@ -63,36 +41,49 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host", help="IP address of the QNX target running interlock_gateway")
     ap.add_argument("--port", type=int, default=5555)
-    ap.add_argument("--timeout", type=float, default=1.0)
     args = ap.parse_args()
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(args.timeout)
+    hb = Heartbeat(args.host, args.port)
+    s = Session(args.host, args.port)
+
+    hb.start()
+    time.sleep(0.3)                       # let the watchdog see fresh heartbeats
+    r = s.reset()
+    print(f"reset: {r.verdict if r else 'TIMEOUT'}  mode={r.mode if r else '?'}")
+    if not r or r.verdict != "ACCEPT":
+        print("could not leave the safe state; is everything running?")
+        hb.stop()
+        return 1
+
+    replay_pkt = None
     passed = 0
+    print(f"\n{'#':>2}  {'scenario':<30} {'verdict':<18} {'measured':>9} {'limit':>8} {'qnx ns':>7}  {'mode':<9} result")
+    for i, (desc, kind, a, expected) in enumerate(SCENARIOS, 1):
+        if kind == "move":
+            seq = s.next_seq()
+            pkt = pack_cmd(seq, *a)
+            if i == 6:
+                replay_pkt = pkt            # remembered for the replay scenario
+            r = s.link.request(pkt)
+        elif a[0] == "crc":
+            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, corrupt_crc=True))
+        elif a[0] == "replay":
+            r = s.link.request(replay_pkt)
+        else:  # short
+            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, truncate=4))
 
-    print(f"{'#':>2}  {'scenario':<30} {'verdict':<18} {'measured':>9} {'limit':>8} {'qnx ns':>8}  result")
-    for i, (desc, pkt, expected) in enumerate(SCENARIOS, 1):
-        sock.sendto(pkt, (args.host, args.port))
-        try:
-            data, _ = sock.recvfrom(64)
-        except socket.timeout:
-            print(f"{i:>2}  {desc:<30} {'TIMEOUT':<18} {'':>9} {'':>8} {'':>8}  FAIL")
+        if r is None:
+            print(f"{i:>2}  {desc:<30} {'TIMEOUT':<18}  FAIL")
             continue
-
-        if len(data) != struct.calcsize(REPLY_FMT):
-            print(f"{i:>2}  {desc:<30} bad reply length {len(data)}  FAIL")
-            continue
-        magic, _ver, verdict, _seq, measured, limit, ns, crc = struct.unpack(REPLY_FMT, data)
-        if magic != MAGIC or crc != crc32(data[:-4]):
-            print(f"{i:>2}  {desc:<30} reply failed integrity check  FAIL")
-            continue
-
-        name = VERDICTS[verdict] if verdict < len(VERDICTS) else f"UNKNOWN({verdict})"
-        ok = name == expected
+        ok = r.verdict == expected
         passed += ok
-        print(f"{i:>2}  {desc:<30} {name:<18} {measured:>9.3f} {limit:>8.3f} {ns:>8}  "
-              f"{'PASS' if ok else 'FAIL (expected ' + expected + ')'}")
+        print(f"{i:>2}  {desc:<30} {r.verdict:<18} {r.measured:>9.3f} {r.limit:>8.3f} {r.validate_ns:>7}  "
+              f"{r.mode:<9} {'PASS' if ok else 'FAIL (expected ' + expected + ')'}")
 
+        if r.verdict == "ACCEPT" and kind == "move":
+            time.sleep(a[3] / 1000.0 + 0.1)  # let the controller finish the move
+
+    hb.stop()
     print(f"\n{passed}/{len(SCENARIOS)} scenarios behaved as expected")
     return 0 if passed == len(SCENARIOS) else 1
 
