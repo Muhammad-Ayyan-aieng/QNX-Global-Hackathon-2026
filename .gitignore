@@ -1,0 +1,21 @@
+# build output
+qnx/build/
+*.o
+
+# editor / tooling (machine-specific paths)
+.clangd
+.cache/
+compile_commands.json
+.vscode/
+.idea/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# QNX VM images and downloads (large, machine-specific)
+qnxvm/
+*.wsl
+*.qcow2
+*.img
