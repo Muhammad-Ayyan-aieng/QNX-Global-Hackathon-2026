@@ -1,0 +1,48 @@
+# Interlock RT documentation
+
+Interlock RT is an independent real-time safety supervisor for AI-driven robots, built on
+QNX 8.0. An AI planner *proposes* a movement. Interlock RT, running on QNX, *decides*
+whether that movement is allowed to reach the robot.
+
+This folder documents the whole project: what we built in each milestone, how we built it,
+which technologies we used, and why we chose them.
+
+## Start here
+
+| If you want to… | Read |
+|---|---|
+| Understand the project in 5 minutes | [Project overview](../README.md) |
+| See the plan and the status of every milestone | [Milestones](milestones/README.md) |
+| Understand how the parts fit together | [Architecture](architecture.md) |
+| Know which tools and libraries we use, and why | [Technology stack](tech-stack.md) |
+| Understand a specific design choice | [Design decisions](decisions.md) |
+| Reproduce our QNX 8.0 setup step by step | [QNX setup guide](qnx_setup.md) |
+
+## Reference
+
+| Document | Contents |
+|---|---|
+| [Protocol](protocol.md) | Byte-level wire format between the host and QNX |
+| [Safety rules](safety_rules.md) | Every rule, its order, its maths and its verdict |
+| [Testing](testing.md) | How we test, on the host and on QNX, and the results |
+
+## Milestones
+
+| # | Milestone | Status |
+|---|---|---|
+| M0 | [Environment and toolchain](milestones/M0-environment.md) | ✅ Done (Nov 21) |
+| M1 | [Safety core on QNX 8.0](milestones/M1-safety-core.md) | ✅ Done (Nov 21) |
+| M2 | [Fail-safe runtime](milestones/M2-fail-safe-runtime.md) | Planned (Nov 24–30) |
+| M3 | [Robot simulator and AI planner](milestones/M3-simulator-and-planner.md) | Planned (Dec 1–5) |
+| M4 | [Fault injection and real-time evidence](milestones/M4-fault-injection-and-evidence.md) | Planned (Dec 6–9) |
+| M5 | [Dashboard and product polish](milestones/M5-dashboard.md) | Planned (Dec 10–12) |
+| M6 | [Submission](milestones/M6-submission.md) | Planned (Dec 13–15) |
+
+## Conventions used in these docs
+
+* **Done** sections describe what exists in the repository and was verified. Numbers are
+  measured, not estimated, and say where they were measured.
+* **Planned** sections describe intent. They can change, and they are marked as plans.
+* Timing measured in QEMU is reported as *observed* behaviour. We do not claim hard
+  real-time guarantees that would need real hardware and formal analysis.
+* Interlock RT is a prototype. It is not a certified safety system.

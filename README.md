@@ -38,6 +38,15 @@ Timings are observed in QEMU with KVM, not a hard real-time guarantee. The very 
 decision after a cold start measured 524 µs in one run (first-touch page faults); fixing
 that with warm-up and memory locking is on the roadmap.
 
+## Documentation
+
+Full project documentation is in [docs/](docs/README.md):
+[milestones](docs/milestones/README.md) (what we did, how and why, one document per
+milestone), [architecture](docs/architecture.md), [technology stack](docs/tech-stack.md),
+[design decisions](docs/decisions.md), [protocol](docs/protocol.md),
+[safety rules](docs/safety_rules.md), [testing](docs/testing.md) and the
+[QNX 8.0 setup guide](docs/qnx_setup.md).
+
 ## Architecture (Milestone 1)
 
 ```
