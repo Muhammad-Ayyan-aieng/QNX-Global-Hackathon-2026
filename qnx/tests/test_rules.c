@@ -76,6 +76,7 @@ static void test_rules(void)
     EXPECT(sizeof(interlock_cmd_wire_t) == 40, "cmd size %zu", sizeof(interlock_cmd_wire_t));
     EXPECT(sizeof(interlock_ctrl_wire_t) == 24, "ctrl size %zu", sizeof(interlock_ctrl_wire_t));
     EXPECT(sizeof(interlock_reply_wire_t) == 32, "reply size %zu", sizeof(interlock_reply_wire_t));
+    EXPECT(sizeof(interlock_telemetry_wire_t) == 84, "telemetry size %zu", sizeof(interlock_telemetry_wire_t));
 
     /* CRC-32 known answer ("123456789" -> 0xCBF43926), same as zlib.crc32. */
     EXPECT(interlock_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");

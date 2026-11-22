@@ -99,6 +99,47 @@ Python: `struct.unpack('<IHHIffIHHI', ...)`
 | 13 | `HEARTBEAT_ACK` | Heartbeat accepted and forwarded to the watchdog | ms late / 0 |
 | 14 | `STATUS_ACK` | Status reply | current speed m/s / worst loop period µs |
 
+## Telemetry (M3): QNX → host, read-only
+
+`interlock_telemetry` listens on **UDP port 5556**. A host sends a 24-byte control message with
+`type = 6` (SUBSCRIBE, same layout as HEARTBEAT; `seq` is ignored) and then receives a TELEMETRY
+frame every 20 ms. Subscriptions expire after 10 s unless renewed; the host library renews every 2 s.
+Up to 4 subscribers.
+
+### TELEMETRY (84 bytes)
+
+Python: `struct.unpack('<IHHIQHH3ffBBH3f3fIIII', ...)`
+
+| Offset | Size | Field | Type | Meaning |
+|---|---|---|---|---|
+| 0 | 4 | `magic` | u32 | `0x4B434C49` |
+| 4 | 2 | `version` | u16 | `2` |
+| 6 | 2 | `type` | u16 | `5` |
+| 8 | 4 | `seq` | u32 | Frame counter |
+| 12 | 8 | `qnx_time_us` | u64 | Target `CLOCK_MONOTONIC` |
+| 20 | 2 | `mode` | u16 | Controller mode (as in the reply) |
+| 22 | 2 | `fault` | u16 | Last fault (as in the reply) |
+| 24 | 12 | `position_m[3]` | 3 × f32 | Tool point, as the controller has it |
+| 36 | 4 | `speed_mps` | f32 | Current speed along the path |
+| 40 | 1 | `moving` | u8 | Executing a move (including braking) |
+| 41 | 1 | `braking` | u8 | Braking |
+| 42 | 2 | `reserved` | u16 | 0 |
+| 44 | 12 | `segment_start_m[3]` | 3 × f32 | Start of the current (or last) **approved** segment |
+| 56 | 12 | `segment_end_m[3]` | 3 × f32 | End of that segment |
+| 68 | 4 | `moves_executed` | u32 | Completed moves |
+| 72 | 4 | `period_max_us` | u32 | Worst control-loop period so far |
+| 76 | 4 | `overruns` | u32 | Loop periods over 1.5 ms |
+| 80 | 4 | `crc32` | u32 | CRC-32 of bytes 0–79 |
+
+If the controller is unreachable, frames carry mode and fault `0xFFFF` (unknown).
+
+### Sequence numbers across sessions
+
+Interlock rejects any COMMAND/RESET (or HEARTBEAT) sequence number that is not above the last one it
+accepted. The host library therefore starts every new session and heartbeat stream at **wall-clock
+milliseconds** (`initial_seq()` in `interlock_proto.py`), so a new session always continues above
+an old one without shared state.
+
 ## Internal QNX messages (not on the network)
 
 Defined in [`interlock_ipc.h`](../qnx/include/interlock_ipc.h).
@@ -107,7 +148,7 @@ Defined in [`interlock_ipc.h`](../qnx/include/interlock_ipc.h).
 |---|---|---|---|
 | `EVALUATE` (`_IO_MAX+1`) | gateway → validator | MsgSend | The raw datagram, unchanged; reply is the 32-byte wire reply |
 | `EXECUTE` (`_IO_MAX+2`) | validator → controller | MsgSend | Target and duration; reply is ACCEPT, BUSY or SAFE_STATE |
-| `STATUS` (`_IO_MAX+3`) | validator, monitor → controller | MsgSend | Reply: mode, fault, position, speed, enable age, loop period statistics |
+| `STATUS` (`_IO_MAX+3`) | validator, monitor, telemetry → controller | MsgSend | Reply: mode, fault, position, speed, moving/braking, current approved segment, enable age, loop period statistics |
 | `RESET` (`_IO_MAX+4`) | validator → controller | MsgSend | Reply: ACCEPT or SAFE_STATE |
 | `TICK` pulse | timer → controller (1 kHz), watchdog (100 Hz) | pulse | — |
 | `ENABLE` pulse | watchdog → controller | pulse | Sent every 10 ms while healthy |

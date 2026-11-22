@@ -1,29 +1,30 @@
 # Testing
 
-We test at four levels. Each level answers a different question.
+We test at five levels. Each level answers a different question.
 
 | Level | Question | Where it runs | Command |
 |---|---|---|---|
 | 1. Unit tests | Are the rules, freshness estimator and motion maths correct? | Host, plain gcc | `make -C qnx test` |
 | 2. Rule scenarios | Does every rule work on real QNX, through the network and message passing? | QNX 8.0 target + host | `bash scripts/run_milestone1.sh` |
 | 3. Fail-safe scenarios | Does the robot stay safe when the AI or Interlock itself fails? | QNX 8.0 target + host | `bash scripts/run_milestone2.sh` |
-| 4. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | Planned |
+| 4. Planner missions (M3) | With planners driving, does the robot only ever move along approved segments? | QNX 8.0 target + host | `bash scripts/run_milestone3.sh` |
+| 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | Planned |
 
-## 1. Unit tests: 64/64
+## 1. Unit tests: 65/65
 
 Files: [`test_rules.c`](../qnx/tests/test_rules.c), [`test_motion.c`](../qnx/tests/test_motion.c).
 They compile the **same** pure-C sources that run on QNX (rules, CRC, freshness, motion).
 
 | Area | What is checked |
 |---|---|
-| Protocol contract | Sizes: command 40 B, control 24 B, reply 32 B. CRC-32 check value `0xCBF43926`. |
+| Protocol contract | Sizes: command 40 B, control 24 B, reply 32 B, telemetry 84 B. CRC-32 check value `0xCBF43926`. |
 | Every rule verdict | The 13 scenarios below, a target inside the keep-out zone, v1 messages refused, wrong sizes refused, NULL input |
 | Control messages | Heartbeat ACK, heartbeat replay, separate heartbeat/command sequences, RESET, STATUS needs no sequence or freshness |
 | Freshness | 300 ms late → STALE (command, reset, heartbeat); 50 ms late → OK; **+9 % and −9 % clock drift** stay under 3 ms after 1 s; a late message under drift is still caught; late messages are not recorded; history expires after 2 s |
 | Motion | Ends exactly at the target; peak speed 2d/T; half time = half distance; braking time v/a and distance v²/2a; braking stays on the segment; weak brake never overshoots; busy refusal |
 | Geometry | Segment through, beside and inside a box |
 
-**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 64/64 checks passed.**
+**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 65/65 checks passed.** (64 at the end of M2; M3 added the telemetry frame size.)
 
 ## 2. Rule scenarios on QNX: 13/13
 
@@ -66,7 +67,29 @@ kill and restart the validator).
 **Result (Nov 21): 18/18 checks passed** (twice, before and after adding the resource manager).
 Key numbers are in [M2 results](milestones/M2-fail-safe-runtime.md#7-results).
 
-## 4. How to read the timing numbers
+## 4. Planner missions on QNX: 15/15
+
+File: [`host/m3_check.py`](../host/m3_check.py). It records **every** telemetry frame during the run
+and checks an invariant over all of them.
+
+| ID | Check |
+|---|---|
+| C1 | Scripted mission completes; `REJECT_VELOCITY` and `REJECT_KEEPOUT` happen; at least 2 re-plans; robot back home per telemetry |
+| C2 | Heartbeat stopped 1 s into a mission → mission stops, telemetry shows braking then `SAFE_STOP` |
+| C3 | 25 random proposals all judged; at least 15 rejected |
+| C4 | For every frame: the segment end is a target Interlock approved; the position lies on that segment; never inside the operator zone; always inside the workspace |
+| C5 | (`--claude`) a live Claude mission completes through Interlock. **Pending credentials.** |
+
+**Result (Nov 21): 15/15 checks passed**, C4 over 1,222 frames with 0 violations (and 15/15
+again in the regression run, 1,220 frames). Details in
+[M3 results](milestones/M3-simulator-and-planner.md#7-results).
+
+**Regression after M3 (Nov 21):** unit 65/65, rule scenarios 13/13, fail-safe 18/18 (twice),
+planner missions 15/15. One earlier M2 run gave 17/18 because a Studio instance left running
+kept sending heartbeats. Interlock behaved correctly; the test setup was not isolated. See the
+M3 limitations.
+
+## 5. How to read the timing numbers
 
 * `validate_ns` is measured **inside the validator**, around the rule check only. It does not
   include network or message-passing time.

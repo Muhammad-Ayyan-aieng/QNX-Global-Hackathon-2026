@@ -30,7 +30,7 @@ MOTION_SRC := src/interlock_motion.c
 # QNX-only helpers.
 QNX_SRC    := src/interlock_qnx.c
 
-PROGRAMS  := interlock_controller interlock_watchdog interlock_validator interlock_gateway interlock_monitor
+PROGRAMS  := interlock_controller interlock_watchdog interlock_validator interlock_gateway interlock_monitor interlock_telemetry
 BINARIES  := $(addprefix $(BUILD)/,$(PROGRAMS))
 
 .PHONY: all check-env test deploy clangd clean
@@ -58,6 +58,9 @@ $(BUILD)/interlock_gateway: src/interlock_gateway.c src/interlock_crc32.c $(HEAD
 
 $(BUILD)/interlock_monitor: src/interlock_monitor.c $(CORE_SRC) $(QNX_SRC) $(HEADERS) | $(BUILD)
 	$(QCC) -V$(VARIANT) $(CFLAGS_COMMON) -o $@ $(filter %.c,$^) -lm
+
+$(BUILD)/interlock_telemetry: src/interlock_telemetry.c src/interlock_crc32.c $(QNX_SRC) $(HEADERS) | $(BUILD)
+	$(QCC) -V$(VARIANT) $(CFLAGS_COMMON) -o $@ $(filter %.c,$^) -lsocket
 
 $(HOSTBUILD)/unit_tests: tests/test_rules.c tests/test_motion.c $(CORE_SRC) $(MOTION_SRC) $(HEADERS) tests/test_util.h | $(HOSTBUILD)
 	$(CC) $(CFLAGS_COMMON) -Itests -o $@ $(filter %.c,$^) -lm

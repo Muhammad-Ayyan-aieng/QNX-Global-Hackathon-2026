@@ -14,12 +14,14 @@ from typing import Optional
 MAGIC = 0x4B434C49
 VERSION = 2
 PORT = 5555
+TELEMETRY_PORT = 5556
 
-MSG_COMMAND, MSG_HEARTBEAT, MSG_RESET, MSG_STATUS = 1, 2, 3, 4
+MSG_COMMAND, MSG_HEARTBEAT, MSG_RESET, MSG_STATUS, MSG_TELEMETRY, MSG_SUBSCRIBE = 1, 2, 3, 4, 5, 6
 
-CMD_FMT = "<IHHIQ3fII"      # 40 bytes
-CTRL_FMT = "<IHHIQI"        # 24 bytes
-REPLY_FMT = "<IHHIffIHHI"   # 32 bytes
+CMD_FMT = "<IHHIQ3fII"                 # 40 bytes
+CTRL_FMT = "<IHHIQI"                   # 24 bytes
+REPLY_FMT = "<IHHIffIHHI"              # 32 bytes
+TELEMETRY_FMT = "<IHHIQHH3ffBBH3f3fIIII"  # 84 bytes
 
 VERDICTS = [
     "ACCEPT", "REJECT_MALFORMED", "REJECT_CRC", "REJECT_SEQUENCE",
@@ -39,6 +41,17 @@ def now_us() -> int:
 
 def crc32(data: bytes) -> int:
     return zlib.crc32(data) & 0xFFFFFFFF
+
+
+def initial_seq() -> int:
+    """Starting sequence number for a new session or heartbeat stream.
+
+    Interlock rejects any sequence number not above the last one it accepted
+    (replay protection), so a new session must continue *above* any earlier
+    one. Wall-clock milliseconds do that without shared state (a session would
+    need to send more than one message per millisecond to catch up). Wraps
+    every ~24.8 days; restarting the validator resets its counters."""
+    return (time.time_ns() // 1_000_000) & 0x7FFFFFFF
 
 
 def pack_cmd(seq, x, y, z, duration_ms, sent_us=None, corrupt_crc=False, truncate=0) -> bytes:
@@ -75,6 +88,94 @@ class Reply:
         return Reply(name, seq, measured, limit, ns, MODES.get(mode, str(mode)), FAULTS.get(fault, str(fault)))
 
 
+@dataclass
+class Telemetry:
+    seq: int
+    qnx_time_us: int
+    mode: str
+    fault: str
+    position: tuple
+    speed: float
+    moving: bool
+    braking: bool
+    segment_start: tuple
+    segment_end: tuple
+    moves_executed: int
+    period_max_us: int
+    overruns: int
+    received: float  # host time.monotonic() when it arrived
+
+    @staticmethod
+    def parse(data: bytes) -> "Telemetry":
+        if len(data) != struct.calcsize(TELEMETRY_FMT):
+            raise ValueError(f"bad telemetry length {len(data)}")
+        f = struct.unpack(TELEMETRY_FMT, data)
+        magic, ver, typ, seq, t_us, mode, fault = f[0:7]
+        if magic != MAGIC or ver != VERSION or typ != MSG_TELEMETRY or f[-1] != crc32(data[:-4]):
+            raise ValueError("telemetry failed integrity check")
+        return Telemetry(
+            seq=seq, qnx_time_us=t_us,
+            mode=MODES.get(mode, str(mode)), fault=FAULTS.get(fault, str(fault)),
+            position=tuple(f[7:10]), speed=f[10], moving=bool(f[11]), braking=bool(f[12]),
+            segment_start=tuple(f[14:17]), segment_end=tuple(f[17:20]),
+            moves_executed=f[20], period_max_us=f[21], overruns=f[22],
+            received=time.monotonic(),
+        )
+
+
+class TelemetryClient:
+    """Subscribes to the QNX telemetry stream and keeps the latest frame.
+
+    The robot's position shown anywhere on the host comes from here: what the
+    QNX controller reports, never what a planner asked for."""
+
+    def __init__(self, host: str, port: int = TELEMETRY_PORT, on_frame=None):
+        self.addr = (host, port)
+        self.on_frame = on_frame
+        self.latest: Optional[Telemetry] = None
+        self.frames = 0
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(0.2)
+        self._run = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self):
+        self._run.set()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._run.clear()
+        if self._thread:
+            self._thread.join()
+
+    def _loop(self):
+        last_sub = 0.0
+        while self._run.is_set():
+            if time.monotonic() - last_sub > 2.0:           # renew well within the 10 s TTL
+                self.sock.sendto(pack_ctrl(MSG_SUBSCRIBE, 0), self.addr)
+                last_sub = time.monotonic()
+            try:
+                data, _ = self.sock.recvfrom(256)
+                frame = Telemetry.parse(data)
+            except (socket.timeout, ValueError):
+                continue
+            self.latest = frame
+            self.frames += 1
+            if self.on_frame:
+                self.on_frame(frame)
+
+    def wait_for(self, predicate, timeout: float) -> Optional[Telemetry]:
+        """Wait until a telemetry frame satisfies predicate; return it (or None)."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            f = self.latest
+            if f is not None and predicate(f):
+                return f
+            time.sleep(0.01)
+        return None
+
+
 class Link:
     """One UDP socket = one request/reply at a time."""
 
@@ -100,7 +201,7 @@ class Heartbeat:
     def __init__(self, host: str, port: int = PORT, period: float = 0.05):
         self.link = Link(host, port, timeout=0.5)
         self.period = period
-        self.seq = 0
+        self.seq = initial_seq()
         self.last_sent = 0.0
         self.last_reply: Optional[Reply] = None
         self._run = threading.Event()
@@ -136,7 +237,7 @@ class Session:
     def __init__(self, host: str, port: int = PORT):
         self.link = Link(host, port)
         self.status_link = Link(host, port, timeout=0.5)
-        self.seq = 0
+        self.seq = initial_seq()
 
     def next_seq(self) -> int:
         self.seq += 1

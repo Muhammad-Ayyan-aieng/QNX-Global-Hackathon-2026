@@ -1,0 +1,102 @@
+# Devpost submission text
+
+Copy these fields into the Devpost submission form. Keep them in step with the README as the
+project changes; every number here is measured (see [testing](testing.md)). The "About the
+project" section below is written in Devpost's Markdown + LaTeX format and can be pasted as is.
+
+---
+
+## Project name
+
+Interlock RT
+
+## Tagline (one line)
+
+An independent real-time safety supervisor on QNX 8.0 that lets AI plan robot motion, but never
+lets it move the robot unchecked.
+
+## Category
+
+Robotics & Medical
+
+## Built with
+
+`qnx` · `qnx-sdp-8.0` · `c` · `qcc` · `qemu` · `kvm` · `wsl2` · `python` · `ollama` ·
+`anthropic-claude` · `html5-canvas` · `server-sent-events`
+
+## Evidence of QNX use (for reviewers)
+
+QNX-specific code: `qnx/src/interlock_controller.c` (timer pulses, `MsgReceive`/`MsgReply`),
+`interlock_watchdog.c` (`MsgSendPulse`, liveness by channel), `interlock_validator.c`,
+`interlock_gateway.c` (`name_open`, `MsgSend`), `interlock_monitor.c` (resource manager,
+`/dev/interlock`), `interlock_telemetry.c`. Build: `qnx/Makefile` (`qcc -Vgcc_ntox86_64`).
+Target: QNX SDP 8.0, x86_64, QEMU/KVM. Full setup: `docs/qnx_setup.md`.
+
+---
+
+## About the project
+
+## Inspiration
+
+AI is starting to drive real machines: robot arms, mobile robots, lab automation. Language-model planners are impressive, but they make mistakes no deterministic controller would: a move that is far too fast, a straight-line path that cuts through the spot where a person is standing, a command that arrives late, or the AI process simply hanging mid-move.
+
+The usual answer is "make the AI better". We wanted the opposite: **assume the AI will be wrong sometimes, and make that harmless.** Industrial machines already have *interlocks*, independent mechanisms that block unsafe motion no matter what the main controller wants. Interlock RT applies that idea to AI-generated commands, on an operating system built for exactly this kind of guarantee: QNX.
+
+> **Let AI think. Let Interlock verify.**
+
+## What it does
+
+The AI planner only *proposes* moves (a target point and a duration). Interlock RT, running on QNX 8.0, *decides*:
+
+- **Every proposal is checked on QNX in about 1 µs**: workspace limits, the *whole path* against an operator keep-out zone, and speed and acceleration. Interlock never trusts motion values from the AI; it derives them from the distance $d$ between the robot's real position and the target, and the requested duration $T$, assuming a smooth accelerate–decelerate profile:
+
+$$v_{\text{peak}} = \frac{2d}{T}, \qquad a_{\text{peak}} = \frac{4d}{T^2}$$
+
+- **Corrupted, replayed and late messages are rejected** (CRC, sequence numbers, and a lateness check that needs no clock synchronisation).
+- **The robot is safe by default.** It moves only while a QNX watchdog keeps sending an *enable* signal. If the AI goes silent, or a safety process crashes, the signal stops and the robot brakes along its already-approved path. From speed $v$ at the maximum deceleration $a$ it stops after
+
+$$t_{\text{stop}} = \frac{v}{a}, \qquad d_{\text{stop}} = \frac{v^2}{2a}$$
+
+  Measured on QNX: from $0.398\ \text{m/s}$ the robot stopped in $398.6\ \text{ms}$ over $0.0792\ \text{m}$, matching the formula.
+- **Interlock Studio** shows it live in the browser, drawing the robot **only from QNX telemetry**. A move the AI proposed but Interlock rejected appears as a red line the robot never follows.
+
+## How we built it
+
+Interlock RT is **six small QNX 8.0 processes**, each in its own protected address space, connected only by QNX **native message passing and pulses**:
+
+| Process | Priority | Job |
+|---|---|---|
+| watchdog | 60 | Every 10 ms: is the AI's heartbeat fresh, and is the validator alive? Then send *enable* |
+| controller | 50 | Owns the robot state; 1 kHz motion loop driven by a timer pulse; brakes if *enable* stops |
+| validator | 40 | Applies every safety rule; never touches the network |
+| gateway | 30 | UDP in, `MsgSend` to the validator; *fails closed* if it is unreachable |
+| telemetry | 20 | Streams the real robot state to the host at 50 Hz (read-only) |
+| monitor | 10 | A **resource manager**: `cat /dev/interlock` shows live status on the target |
+
+Every process is a single `MsgReceive()` loop: no threads, no locks, no shared memory. When a process dies, the kernel destroys its channel, so the next pulse to it fails. That *is* the liveness check.
+
+We built everything with `qcc` from QNX SDP 8.0 and ran it on QNX 8.0 in **QEMU with KVM**, inside WSL2 on an ordinary Windows laptop, with no target hardware. The host side is Python: planners (scripted, adversarial, and an LLM planner via Claude or a local Ollama model that is deliberately *not* told the limits), a mission runner, and Studio. All of it is treated as untrusted.
+
+**Results on QNX:** 13/13 rule scenarios, 18/18 fail-safe checks, and while planners (including random adversarial ones) drove the robot, **every one of 1,222 telemetry frames showed it on an approved path**: never in the operator zone, never outside the workspace.
+
+## Challenges we ran into
+
+- **The clocks didn't agree, and not just by an offset.** Our first stale-message check assumed the host and QNX clocks tick at the same rate. Testing proved otherwise: QNX in QEMU, nested inside WSL2, ran **7–9 % apart** from the host, so after about a second every message looked late and the robot braked for no reason. We measured the drift and redesigned the check: Interlock fits a least-squares line (offset + drift rate) through the last 2 s of on-time messages and measures each new message against it:
+
+$$\text{excess}_i = \big(s_i - \hat{s}(t_i)\big) - \min_j\big(s_j - \hat{s}(t_j)\big), \qquad s_i = t^{\text{local}}_i - t^{\text{sent}}_i$$
+
+  On-time messages now show under 1 ms of lateness, while a message 300 ms late is still rejected.
+- **Getting QNX 8.0 running with no hardware**: WSL2, QEMU bridge networking, SSH-key system images and a flaky local DNS. We documented every step as a reproducible guide.
+- **Bugs in our own host code** (a stale-telemetry race, sequence numbers restarting per session). Each time, Interlock behaved correctly: it rejected the replayed sequence and kept the robot on approved paths. That was the best possible confirmation of the design.
+
+## What we learned
+
+- QNX message passing makes a safety architecture *simple*. Synchronous `MsgSend`/`MsgReceive`/`MsgReply`, pulses and timer pulses replace threads, locks and polling, and **priority inheritance** means a server works at its client's priority, which we could see directly in `pidin`.
+- **"Fail safe" has to be the default, not a message.** An explicit "stop" command can be lost along with whatever failed; a missing *enable* signal cannot.
+- **Report timing honestly.** Our worst 1 ms control-loop period inside nested virtualization was 5.67 ms. That describes the test environment, not QNX, and we say so rather than overclaim.
+
+## What's next
+
+Fault injection at scale and timing under CPU load (inherited vs fixed server priorities), removing a cold-start latency spike, authenticated planner sessions (today any valid heartbeat keeps the robot enabled), and running on a Raspberry Pi 5.
+
+*Interlock RT is a prototype, not a certified safety system.*

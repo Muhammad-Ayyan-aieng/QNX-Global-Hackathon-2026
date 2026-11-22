@@ -1,6 +1,6 @@
 # M6: Submission
 
-**Status:** Planned, December 13–15, 2026 (deadline **Dec 15, 7:00 pm GMT**; we aim to submit by noon GMT)
+**Status:** Planned, December 10–15, 2026 (deadline **Dec 15, 7:00 pm GMT**; we aim to submit by noon GMT)
 
 ## 1. Summary
 

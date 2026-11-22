@@ -47,6 +47,7 @@ planner ─UDP:5555 cmd/reset/status─►  gateway (30) ──MsgSend EVALUATE�
 | `interlock_controller` | 50 | Owns position and speed; 1 kHz motion loop; executes moves; brakes on fault | timer pulse, `MsgReceive`/`MsgReply` |
 | `interlock_validator` | 40 | Applies the rules to every message; asks the controller to act | `MsgReceive`, `MsgSend`, `MsgSendPulse` |
 | `interlock_gateway` | 30 | UDP ↔ QNX message passing; fails closed | sockets, `MsgSend` |
+| `interlock_telemetry` | 20 | 50 Hz read-only robot state stream to subscribers (UDP 5556), since M3 | `MsgSend`, sockets |
 | `interlock_monitor` | 10 | Resource manager: `/dev/interlock` live status, read-only | `resmgr_attach`, `MsgSend` |
 
 Priorities go from "closest to safety" (highest) to "talks to the outside world" and
@@ -90,21 +91,31 @@ That avoids priority inversion, and it also means the validator runs at 30 when 
 gateway request and at 60 when receiving a watchdog PING. This is why `pidin` can show it at 60.
 M4 measures whether fixed server priorities (`_NTO_CHF_FIXED_PRIORITY`) behave better under load.
 
-## Target architecture (M3–M5)
+## The host side (M3)
 
 ```
-Task text ─► AI planner ─commands+heartbeats─► Interlock RT on QNX ─telemetry─► simulator (draws only QNX state)
-                ▲                                     │                    └──► dashboard (+ /dev/interlock)
-                └──── verdicts + reasons ◄────────────┘
+Task text ─► planner (claude / scripted / adversarial) ─commands+heartbeats─► Interlock RT on QNX
+                ▲                                                                   │
+                └────────── verdict + reason → re-plan ◄────────────────────────────┤
+                                                                                    │ telemetry 50 Hz
+   browser ◄── Server-Sent Events ── studio.py (mission runner + web server) ◄──────┘
+   (draws only what QNX reports)
 ```
 
-* **M3:** a real AI planner and a simulator that only shows what the QNX controller reports.
+Everything on the host is **untrusted by design**: the planner only proposes, the mission runner only
+forwards proposals and waits for telemetry to confirm what happened, and the simulator only draws
+telemetry. If the host misbehaves, the worst outcome is a rejected proposal. M3's checks confirmed
+that over 1,222 telemetry frames, including during two host-side bugs.
+
+## Still to come
+
 * **M4:** fault injection at scale, CPU-load tests, the cold-start fix and fixed priorities.
-* **M5:** a live dashboard.
+* **M5:** dashboard polish on top of Studio (timing charts, fault buttons, one-command demo).
 
 ## Deployment
 
 | Where | What runs | How it gets there |
 |---|---|---|
-| WSL Ubuntu 24.04 | Build (`qcc`), host tools (Python), QEMU | Installed in [M0](milestones/M0-environment.md) |
-| QNX 8.0 VM (`interlock`, 192.168.122.x) | 5 Interlock processes in `/data/interlock`, logs next to them | `scripts/deploy.sh` (build, stop, scp, start in order) |
+| WSL Ubuntu 24.04 | Build (`qcc`), host tools (Python, venv `~/interlock-venv` for the Claude SDK), Studio on port 8080, QEMU | Installed in [M0](milestones/M0-environment.md) and M3 |
+| QNX 8.0 VM (`interlock`, 192.168.122.x) | 6 Interlock processes in `/data/interlock`, logs next to them | `scripts/deploy.sh` (build, stop, scp, start in order) |
+| Windows browser | Studio page at `http://localhost:8080` | WSL2 forwards localhost |

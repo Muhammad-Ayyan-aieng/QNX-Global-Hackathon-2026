@@ -162,3 +162,42 @@ messages.
 **Alternatives:** a custom status tool; a writable control file.
 **Why:** `cat` works on any QNX target with nothing to install. Read-only means limits cannot be
 changed at runtime from outside, and low priority means diagnostics never compete with safety.
+
+## Simulator and AI planner (M3)
+
+### D27. Telemetry is a separate, read-only QNX process (M3)
+**Decision:** `interlock_telemetry` (priority 20) polls the controller's STATUS and streams it over UDP.
+**Alternatives:** the controller sends telemetry itself; the gateway streams it.
+**Why:** the controller is the trusted core and stays off the network (D2). The gateway stays
+"dumb" (D3). A separate, low-priority, read-only process cannot affect motion.
+
+### D28. The simulator draws only telemetry (M3)
+**Decision:** the browser shows the robot exactly where QNX says it is, never where a planner asked
+it to go. Proposals are drawn separately as accepted (green) or rejected (red) lines.
+**Why:** this makes the architecture visible. A rejected move is a line the robot never follows,
+and the M3 invariant check (1,222 frames) proves it numerically.
+
+### D29. The AI is not told the limits (M3)
+**Decision:** the Claude planner knows the cell, the operator zone and the locations, is told to
+work quickly, and is **not** told the speed or acceleration limits.
+**Alternatives:** give the model every limit so it never errs.
+**Why:** a deployed AI planner will not perfectly know or respect every constraint, especially
+under time pressure. Not telling it makes the demo honest: real mistakes, real rejections, and
+re-planning from Interlock's reasons. A stronger planner does not make Interlock unnecessary.
+
+### D30. Structured output, but no host-side validation of values (M3)
+**Decision:** a JSON schema guarantees the model's reply parses into moves. The host does **not**
+check coordinates or durations before sending them.
+**Why:** parse failures are a host problem, so we prevent them. Checking safety is Interlock's job
+alone. A host-side "pre-filter" would hide exactly the mistakes Interlock exists to catch.
+
+### D31. Sequence numbers start from wall-clock milliseconds (M3)
+**Decision:** every new session and heartbeat stream starts its sequence at the current time in ms.
+**Why:** found in testing: a second session starting at 1 was **correctly** rejected as a replay.
+Clock-based starts continue above any earlier session without shared state.
+
+### D32. Standard-library web server with Server-Sent Events (M3)
+**Decision:** `http.server` + SSE + one self-contained HTML/canvas page.
+**Alternatives:** a web framework with WebSockets; a desktop GUI.
+**Why:** nothing to install, one-way streaming is all a viewer needs, works in any browser on Windows
+through WSL2's localhost forwarding, and the files are easy for judges to read.

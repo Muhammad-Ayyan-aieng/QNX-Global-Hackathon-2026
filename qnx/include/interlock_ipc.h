@@ -82,6 +82,9 @@ typedef struct {
     float    position_m[3];
     float    speed_mps;
     uint32_t moving;
+    uint32_t braking;
+    float    segment_start_m[3]; /* current (or last) approved segment */
+    float    segment_end_m[3];
     uint32_t enable_age_ms;   /* time since the last ENABLE pulse */
     uint64_t ticks;           /* control-loop iterations */
     uint64_t moves_executed;

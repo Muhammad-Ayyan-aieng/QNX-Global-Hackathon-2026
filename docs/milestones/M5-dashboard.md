@@ -1,6 +1,6 @@
 # M5: Dashboard and product polish
 
-**Status:** Planned, December 10–12, 2026
+**Status:** Planned, December 4–9, 2026
 *This is a plan. Sections 6–8 will be filled in when the milestone is done.*
 
 ## 1. Summary

@@ -10,7 +10,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 IP="${1:-$(cat "$HOME/qnxvm/ip.txt" 2>/dev/null)}"
 [ -n "$IP" ] || { echo "usage: $0 <qnx-ip>"; exit 1; }
 DEST=/data/interlock
-PROGRAMS="interlock_controller interlock_watchdog interlock_validator interlock_gateway interlock_monitor"
+PROGRAMS="interlock_controller interlock_watchdog interlock_validator interlock_gateway interlock_monitor interlock_telemetry"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 root@$IP"
 
 source "$HOME/qnx800/qnxsdp-env.sh" >/dev/null 2>&1
@@ -37,6 +37,7 @@ timeout 8 $SSH -n "cd $DEST
       sleep 0.5
       ./interlock_gateway    > gateway.log    2>&1 < /dev/null &
       ./interlock_monitor    > monitor.log    2>&1 < /dev/null &
+      ./interlock_telemetry  > telemetry.log  2>&1 < /dev/null &
       sleep 1" || true
 
 $SSH -n 'echo "uname: $(uname -a)"; pidin | grep -E "  pid|interlock"'

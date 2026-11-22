@@ -1,6 +1,6 @@
 # M4: Fault injection and real-time evidence
 
-**Status:** Planned, December 6–9, 2026
+**Status:** Planned, November 28 – December 3, 2026
 *This is a plan. Sections 6–8 will be filled in when the milestone is done.*
 
 ## 1. Summary

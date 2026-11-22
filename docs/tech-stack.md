@@ -37,9 +37,11 @@ Each row says what we use, where, and **why**. Versions are the ones we actually
 
 | Technology | Used for | Why |
 |---|---|---|
-| **Python 3.12** | Protocol library (`interlock_proto.py`), rule and fail-safe test clients (M1–M2); planner, simulator, fault runner, dashboard (M3–M5) | Fast to build. `struct` and `zlib` match our C structs and CRC byte for byte. |
+| **Python 3.12** | Protocol library (`interlock_proto.py`), test clients (M1–M2), planners, mission runner, Studio (M3) | Fast to build. `struct` and `zlib` match our C structs and CRC byte for byte. |
+| **Anthropic Python SDK** (2.12, venv `~/interlock-venv`) | Claude planner: `claude-opus-5-5`, structured JSON output, server-side refusal fallback | Official SDK; the only third-party dependency, needed only for the Claude planner mode |
+| **`http.server` + Server-Sent Events** | Studio web server streaming telemetry and decisions to the browser | Standard library, nothing to install; one-way push is all a viewer needs |
+| **HTML5 canvas** (one self-contained page) | Top-down robot cell, arm, operator zone, accepted and rejected proposals | No build step or external libraries; works offline in any browser |
 | **UDP** | Commands and replies | One datagram is one command. A late command is useless, so we never wait for retransmission. |
-| **Planned:** hosted language model, WebSockets, HTML/JS | Planner (M3), dashboard (M5) | See the milestone docs |
 
 ## Deliberately *not* used
 

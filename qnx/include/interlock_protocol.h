@@ -19,7 +19,8 @@
 
 #define INTERLOCK_MAGIC    0x4B434C49u /* "ILCK" as little-endian bytes */
 #define INTERLOCK_VERSION  2u
-#define INTERLOCK_UDP_PORT 5555
+#define INTERLOCK_UDP_PORT       5555  /* commands in, verdicts out (gateway) */
+#define INTERLOCK_TELEMETRY_PORT 5556  /* subscriptions in, telemetry out (read-only) */
 #define INTERLOCK_MAX_WIRE 256         /* largest datagram the gateway forwards */
 
 enum interlock_msg_type {
@@ -27,6 +28,8 @@ enum interlock_msg_type {
     INTERLOCK_MSG_HEARTBEAT = 2, /* planner is alive               (interlock_ctrl_wire_t) */
     INTERLOCK_MSG_RESET     = 3, /* request leaving the safe state (interlock_ctrl_wire_t) */
     INTERLOCK_MSG_STATUS    = 4, /* read mode / fault / speed      (interlock_ctrl_wire_t) */
+    INTERLOCK_MSG_TELEMETRY = 5, /* QNX -> host robot state stream (interlock_telemetry_wire_t) */
+    INTERLOCK_MSG_SUBSCRIBE = 6, /* host -> telemetry port, renew every few s (interlock_ctrl_wire_t) */
 };
 
 /* Common first 12 bytes of every host -> Interlock message. */
@@ -107,5 +110,29 @@ typedef struct __attribute__((packed)) {
     uint16_t fault;         /* interlock_fault_t: last fault reason */
     uint32_t crc32;         /* CRC-32 over all preceding bytes */
 } interlock_reply_wire_t;
+
+/* QNX -> host robot state, 84 bytes, sent at 50 Hz by interlock_telemetry to
+ * subscribers. Read-only: it reports what the controller is really doing.
+ * Python: struct.unpack('<IHHIQHH3ffBBH3f3fIIII', ...) */
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t type;              /* INTERLOCK_MSG_TELEMETRY */
+    uint32_t seq;               /* telemetry frame counter */
+    uint64_t qnx_time_us;       /* CLOCK_MONOTONIC on the target */
+    uint16_t mode;              /* interlock_mode_t */
+    uint16_t fault;             /* interlock_fault_t */
+    float    position_m[3];
+    float    speed_mps;
+    uint8_t  moving;
+    uint8_t  braking;
+    uint16_t reserved;
+    float    segment_start_m[3]; /* current (or last) approved segment */
+    float    segment_end_m[3];
+    uint32_t moves_executed;
+    uint32_t period_max_us;      /* worst control-loop period so far */
+    uint32_t overruns;
+    uint32_t crc32;
+} interlock_telemetry_wire_t;
 
 #endif /* INTERLOCK_PROTOCOL_H */

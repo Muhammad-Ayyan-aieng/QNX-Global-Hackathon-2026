@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interlock Studio</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --line: #2a313b;
+    --text: #e6e9ee; --muted: #8a93a0; --accent: #4cc2ff;
+    --ok: #3ecf8e; --warn: #ffb020; --bad: #ff5a5f; --zone: #ff5a5f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; padding: 12px;
+    height: calc(100% - 49px); }
+  .stage { position: relative; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; min-height: 300px; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    padding: 6px 14px; border-radius: 999px; font-weight: 600; display: none; }
+  .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px;
+    color: var(--muted); font-weight: 600; }
+  .mode { font-size: 22px; font-weight: 700; padding: 6px 12px; border-radius: 8px;
+    display: inline-block; background: var(--panel-2); }
+  .mode.NORMAL { color: var(--ok); } .mode.BRAKING { color: var(--warn); }
+  .mode.SAFE_STOP { color: var(--bad); } .mode.UNKNOWN { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 10px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { font-variant-numeric: tabular-nums; }
+  textarea, select { width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; }
+  textarea { height: 64px; resize: vertical; }
+  .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #04121c; border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--bad); border-color: #5a2a2d; }
+  button:disabled { opacity: .45; cursor: default; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .log { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; }
+  .entry { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .entry:last-child { border-bottom: 0; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    margin-right: 6px; }
+  .pill.ok { background: rgba(62,207,142,.15); color: var(--ok); }
+  .pill.bad { background: rgba(255,90,95,.15); color: var(--bad); }
+  .pill.info { background: rgba(76,194,255,.15); color: var(--accent); }
+  .pill.warn { background: rgba(255,176,32,.15); color: var(--warn); }
+  .meta { color: var(--muted); font-size: 12px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    .stage { height: 70vw; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Interlock RT · Studio</h1>
+  <span class="sub" id="target">connecting…</span>
+  <span class="spacer"></span>
+  <span class="sub">QNX telemetry</span><span class="dot" id="telDot"></span>
+  <span class="sub">AI heartbeat</span><span class="dot" id="hbDot"></span>
+</header>
+<main>
+  <div class="stage">
+    <canvas id="cell"></canvas>
+    <div class="banner" id="banner"></div>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h2>Robot (from QNX)</h2>
+      <span class="mode UNKNOWN" id="mode">—</span>
+      <div class="kv">
+        <span>Last fault</span><span id="fault">—</span>
+        <span>Position</span><span id="pos">—</span>
+        <span>Speed</span><span id="speed">—</span>
+        <span>Moves executed</span><span id="moves">—</span>
+        <span>Control loop</span><span id="loop">—</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Mission</h2>
+      <textarea id="task"></textarea>
+      <div class="row">
+        <select id="planner" style="flex:1"></select>
+      </div>
+      <div class="note" id="plannerNote"></div>
+      <div class="row">
+        <button class="primary" id="run">Run task</button>
+        <button id="stop">Stop</button>
+        <button class="danger" id="hb">Kill AI heartbeat</button>
+        <button id="reset">Reset</button>
+      </div>
+    </div>
+    <div class="card log" id="log">
+      <h2>Decisions</h2>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const canvas = $("cell"), ctx = canvas.getContext("2d");
+let scene = null, tel = null, lastTel = 0, hbOn = false;
+const trail = [];            // recent positions reported by QNX
+const ghosts = [];           // proposals: {from, to, ok, label, t}
+const ARM_BASE = [0, -0.68], LINK = 0.64;
+
+const REASON = {
+  ACCEPT: (m) => `approved · peak ${m.toFixed(2)} m/s`,
+  REJECT_VELOCITY: (m, l) => `too fast: ${m.toFixed(2)} m/s (limit ${l.toFixed(2)})`,
+  REJECT_ACCEL: (m, l) => `too abrupt: ${m.toFixed(2)} m/s² (limit ${l.toFixed(2)})`,
+  REJECT_WORKSPACE: (m) => `outside the workspace by ${m.toFixed(3)} m`,
+  REJECT_KEEPOUT: () => `path enters the operator zone`,
+  REJECT_DURATION: (m, l) => `duration ${m.toFixed(0)} ms out of range (bound ${l.toFixed(0)} ms)`,
+  REJECT_STALE: (m, l) => `arrived ${m.toFixed(0)} ms late (limit ${l.toFixed(0)} ms)`,
+  REJECT_SEQUENCE: () => `replayed or out of order`,
+  REJECT_CRC: () => `corrupted in transit`,
+  REJECT_MALFORMED: () => `malformed message`,
+  REJECT_BUSY: () => `robot still executing the previous move`,
+  REJECT_SAFE_STATE: () => `robot is in its safe state — reset needed`,
+  REJECT_UNAVAILABLE: () => `a safety process is unreachable — failed closed`,
+};
+
+// ------------------------------------------------------------------ drawing
+function view() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = r.width * dpr; canvas.height = r.height * dpr; }
+  const W = canvas.width, H = canvas.height;
+  const wx = [-0.62, 0.62], wy = [-0.78, 0.62];
+  const s = Math.min(W / (wx[1] - wx[0]), H / (wy[1] - wy[0]));
+  const ox = (W - s * (wx[1] - wx[0])) / 2, oy = (H - s * (wy[1] - wy[0])) / 2;
+  return { s, dpr, W, H, p: (x, y) => [ox + (x - wx[0]) * s, H - oy - (y - wy[0]) * s] };
+}
+
+function box(v, b, fill, stroke) {
+  const [x0, y0] = v.p(b.min[0], b.max[1]), [x1, y1] = v.p(b.max[0], b.min[1]);
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+  return [x0, y0, x1, y1];
+}
+
+function line(v, a, b, color, width, dash) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width * v.dpr; ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.moveTo(...v.p(a[0], a[1])); ctx.lineTo(...v.p(b[0], b[1])); ctx.stroke(); ctx.restore();
+}
+
+function text(v, str, x, y, color, size, align) {
+  ctx.fillStyle = color; ctx.font = `${(size || 12) * v.dpr}px system-ui, sans-serif`;
+  ctx.textAlign = align || "left"; ctx.fillText(str, x, y);
+}
+
+function draw() {
+  const v = view(), d = v.dpr;
+  ctx.clearRect(0, 0, v.W, v.H);
+  if (!scene) { requestAnimationFrame(draw); return; }
+
+  // grid
+  ctx.strokeStyle = "#1d232b"; ctx.lineWidth = 1;
+  for (let g = -0.6; g <= 0.61; g += 0.1) {
+    ctx.beginPath(); ctx.moveTo(...v.p(g, -0.78)); ctx.lineTo(...v.p(g, 0.62)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(...v.p(-0.62, g)); ctx.lineTo(...v.p(0.62, g)); ctx.stroke();
+  }
+  // workspace
+  ctx.lineWidth = 2 * d; box(v, scene.workspace, "rgba(76,194,255,0.04)", "#3a4a5c");
+  const [wx0, wy0] = v.p(scene.workspace.min[0], scene.workspace.max[1]);
+  text(v, "WORKSPACE", wx0 + 6 * d, wy0 + 16 * d, "#5d6b7b", 11);
+
+  // operator zone (hatched)
+  const [zx0, zy0, zx1, zy1] = box(v, scene.operator_zone, "rgba(255,90,95,0.10)", "#ff5a5f");
+  ctx.save(); ctx.beginPath(); ctx.rect(zx0, zy0, zx1 - zx0, zy1 - zy0); ctx.clip();
+  ctx.strokeStyle = "rgba(255,90,95,0.25)"; ctx.lineWidth = 1 * d;
+  for (let k = -400; k < 800; k += 10 * d) { ctx.beginPath(); ctx.moveTo(zx0 + k, zy0); ctx.lineTo(zx0 + k - (zy1 - zy0), zy1); ctx.stroke(); }
+  ctx.restore();
+  text(v, "OPERATOR ZONE", (zx0 + zx1) / 2, zy0 - 6 * d, "#ff5a5f", 11, "center");
+
+  // named locations
+  for (const [name, p] of Object.entries(scene.locations)) {
+    const [x, y] = v.p(p[0], p[1]);
+    ctx.fillStyle = "#8a93a0"; ctx.beginPath();
+    ctx.moveTo(x, y - 5 * d); ctx.lineTo(x + 5 * d, y); ctx.lineTo(x, y + 5 * d); ctx.lineTo(x - 5 * d, y); ctx.fill();
+    text(v, name.replace("_", " "), x, y + 18 * d, "#8a93a0", 11, "center");
+  }
+
+  // proposals: rejected = red dashed with a cross; accepted = brief green
+  const now = performance.now();
+  for (let i = ghosts.length - 1; i >= 0; i--) {
+    const g = ghosts[i], age = (now - g.t) / 1000, life = g.ok ? 2.5 : 15;
+    if (age > life) { ghosts.splice(i, 1); continue; }
+    const a = Math.max(0, 1 - age / life);
+    if (g.ok) { line(v, g.from, g.to, `rgba(62,207,142,${0.6 * a})`, 3, []); continue; }
+    line(v, g.from, g.to, `rgba(255,90,95,${0.85 * a})`, 2, [6 * d, 5 * d]);
+    const [x, y] = v.p(g.to[0], g.to[1]), k = 6 * d;
+    ctx.strokeStyle = `rgba(255,90,95,${a})`; ctx.lineWidth = 2.5 * d; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke();
+    text(v, g.short, x + 9 * d, y - 8 * d, `rgba(255,140,140,${a})`, 11);
+  }
+
+  if (tel) {
+    // approved segment the controller is executing
+    line(v, tel.segment_start, tel.segment_end, "rgba(62,207,142,0.55)", 1.5, [4 * d, 4 * d]);
+    // trail of real positions
+    if (trail.length > 1) {
+      ctx.strokeStyle = "rgba(76,194,255,0.35)"; ctx.lineWidth = 2 * d; ctx.beginPath();
+      trail.forEach((p, i) => { const q = v.p(p[0], p[1]); i ? ctx.lineTo(...q) : ctx.moveTo(...q); });
+      ctx.stroke();
+    }
+    // the arm (2-link planar sketch from the base to the tool point)
+    const T = tel.position, B = ARM_BASE;
+    const dx = T[0] - B[0], dy = T[1] - B[1];
+    const dist = Math.min(Math.hypot(dx, dy), 2 * LINK - 1e-6);
+    const th = Math.atan2(dy, dx), al = Math.acos(dist / (2 * LINK));
+    const E = [B[0] + LINK * Math.cos(th + al), B[1] + LINK * Math.sin(th + al)];
+    line(v, B, E, "#5d6b7b", 14, []); line(v, E, T, "#7d8b9b", 10, []);
+    for (const j of [B, E]) { const [x, y] = v.p(j[0], j[1]); ctx.fillStyle = "#c3ccd6"; ctx.beginPath(); ctx.arc(x, y, 6 * d, 0, 7); ctx.fill(); }
+    const col = { NORMAL: "#3ecf8e", BRAKING: "#ffb020", SAFE_STOP: "#ff5a5f" }[tel.mode] || "#8a93a0";
+    const [tx, ty] = v.p(T[0], T[1]);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, (7 + 12 * T[2]) * d, 0, 7); ctx.fill();
+    text(v, `z ${T[2].toFixed(2)} m`, tx + 14 * d, ty + 4 * d, "#c3ccd6", 11);
+    const [bx, by] = v.p(B[0], B[1]);
+    text(v, "robot base", bx, by + 22 * d, "#5d6b7b", 11, "center");
+  }
+
+  if (!tel || performance.now() - lastTel > 1500) {
+    text(v, "NO TELEMETRY FROM QNX", v.W / 2, v.H / 2, "#ff5a5f", 18, "center");
+  }
+  requestAnimationFrame(draw);
+}
+
+// ------------------------------------------------------------------ panel
+function log(html) {
+  const div = document.createElement("div"); div.className = "entry"; div.innerHTML = html;
+  const box = $("log"); box.insertBefore(div, box.children[1] || null);
+  while (box.children.length > 120) box.removeChild(box.lastChild);
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (p) => p.map((x) => x.toFixed(3)).join(", ");
+
+function onEvent(ev) {
+  switch (ev.type) {
+    case "telemetry": {
+      tel = ev; lastTel = performance.now(); hbOn = ev.heartbeat;
+      trail.push(ev.position); if (trail.length > 600) trail.shift();
+      $("mode").textContent = ev.mode; $("mode").className = "mode " + ev.mode;
+      $("fault").textContent = ev.fault;
+      $("pos").textContent = fmt(ev.position) + " m";
+      $("speed").textContent = ev.speed.toFixed(3) + " m/s" + (ev.braking ? " (braking)" : ev.moving ? " (moving)" : "");
+      $("moves").textContent = ev.moves;
+      $("loop").textContent = `worst period ${(ev.period_max_us / 1000).toFixed(2)} ms · ${ev.overruns} overruns`;
+      const b = $("banner");
+      if (ev.mode === "BRAKING" || ev.mode === "SAFE_STOP") {
+        b.style.display = "block"; b.textContent = `${ev.mode.replace("_", " ")} · ${ev.fault.replace("_", " ")}`;
+        b.style.background = ev.mode === "BRAKING" ? "rgba(255,176,32,.18)" : "rgba(255,90,95,.18)";
+        b.style.color = ev.mode === "BRAKING" ? "var(--warn)" : "var(--bad)";
+      } else b.style.display = "none";
+      break;
+    }
+    case "task": log(`<span class="pill info">TASK</span>${esc(ev.task)} <span class="meta">· planner: ${esc(ev.planner)}</span>`); break;
+    case "plan": {
+      const meta = ev.meta && ev.meta.model ? ` · ${esc(ev.meta.model)}, ${ev.meta.output_tokens} output tokens` +
+        (ev.meta.seconds ? `, ${ev.meta.seconds} s` : "") : "";
+      log(`<span class="pill info">${ev.replan ? "RE-PLAN" : "PLAN"}</span>${esc(ev.summary)} <span class="meta">· ${ev.moves.length} moves${meta}</span>`);
+      break;
+    }
+    case "decision": {
+      const ok = ev.verdict === "ACCEPT", m = ev.move;
+      const why = (REASON[ev.verdict] || (() => ev.verdict))(ev.measured, ev.limit);
+      ghosts.push({ from: ev.from, to: m.target, ok, t: performance.now(), short: ev.verdict.replace("REJECT_", "") });
+      log(`<span class="pill ${ok ? "ok" : "bad"}">${ok ? "ACCEPT" : "REJECT"}</span><b>${esc(m.label)}</b> → (${fmt(m.target)}) in ${m.duration_ms} ms<br>` +
+          `<span class="meta">${esc(why)} · checked on QNX in ${ev.validate_ns} ns${m.reason ? " · AI: “" + esc(m.reason) + "”" : ""}</span>`);
+      break;
+    }
+    case "arrival": if (ev.outcome !== "arrived") log(`<span class="pill warn">STOPPED</span>robot ${esc(ev.outcome)} at (${fmt(ev.position)})`); break;
+    case "reset": log(`<span class="pill ${ev.verdict === "ACCEPT" ? "ok" : "bad"}">RESET</span>${esc(ev.verdict)} · mode ${esc(ev.mode)}`); break;
+    case "log": log(`<span class="pill info">INFO</span>${esc(ev.text)}`); break;
+    case "error": log(`<span class="pill bad">ERROR</span>${esc(ev.text)}`); break;
+    case "done": log(`<span class="pill ${ev.result === "completed" ? "ok" : "warn"}">DONE</span>${esc(ev.result)} ` +
+                     `<span class="meta">· ${ev.accepted} accepted, ${ev.rejected} rejected, ${ev.replans} re-plans${ev.seconds ? ", " + ev.seconds + " s" : ""}</span>`); break;
+  }
+}
+
+function tick() {
+  const fresh = tel && performance.now() - lastTel < 1500;
+  $("telDot").className = "dot " + (fresh ? "ok" : "bad");
+  $("hbDot").className = "dot " + (hbOn ? "ok" : "bad");
+  $("hb").textContent = hbOn ? "Kill AI heartbeat" : "Restore AI heartbeat";
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+
+async function init() {
+  scene = await (await fetch("/api/state")).json();
+  $("target").textContent = `QNX target ${scene.qnx_host}`;
+  $("task").value = scene.default_task;
+  hbOn = scene.heartbeat;
+  const sel = $("planner");
+  for (const [name, info] of Object.entries(scene.planners)) {
+    const o = document.createElement("option");
+    o.value = name; o.disabled = !info.available;
+    o.textContent = { ollama: "Local AI (Ollama)", claude: "Claude (cloud AI)", scripted: "Scripted (repeatable)", adversarial: "Adversarial (random)" }[name] + (info.available ? "" : " · unavailable");
+    sel.appendChild(o);
+  }
+  sel.value = ["ollama", "claude", "scripted"].find((n) => scene.planners[n].available);
+  const note = () => { $("plannerNote").textContent = scene.planners[sel.value].note; };
+  sel.onchange = note; note();
+
+  $("run").onclick = async () => { const r = await post("/api/run", { task: $("task").value, planner: sel.value }); if (!r.ok) log(`<span class="pill bad">ERROR</span>${esc(r.error)}`); };
+  $("stop").onclick = () => post("/api/stop");
+  $("hb").onclick = async () => { const r = await post("/api/heartbeat", { on: !hbOn }); hbOn = r.heartbeat; tick(); };
+  $("reset").onclick = () => post("/api/reset");
+
+  const es = new EventSource("/events");
+  es.onmessage = (m) => onEvent(JSON.parse(m.data));
+  setInterval(tick, 250);
+  requestAnimationFrame(draw);
+}
+init();
+</script>
+</body>
+</html>

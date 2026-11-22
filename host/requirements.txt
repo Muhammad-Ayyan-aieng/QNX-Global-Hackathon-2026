@@ -1,0 +1,4 @@
+# Host tools for Interlock RT. Only the Claude planner mode needs a package;
+# the protocol library, test clients, simulator server and the scripted /
+# adversarial planners use the Python standard library only.
+anthropic>=1.0

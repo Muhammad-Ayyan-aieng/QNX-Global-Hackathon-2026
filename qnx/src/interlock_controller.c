@@ -143,6 +143,11 @@ static void fill_status(const controller_t *c, interlock_ipc_status_t *s)
     memcpy(s->position_m, c->motion.pos, sizeof(s->position_m));
     s->speed_mps     = c->motion.speed;
     s->moving        = (uint32_t)c->motion.moving;
+    s->braking       = (uint32_t)c->motion.braking;
+    for (int i = 0; i < 3; i++) {
+        s->segment_start_m[i] = c->motion.start[i];
+        s->segment_end_m[i]   = c->motion.start[i] + c->motion.dir[i] * c->motion.dist;
+    }
     s->enable_age_ms = enable_age_ms(c, now);
 }
 

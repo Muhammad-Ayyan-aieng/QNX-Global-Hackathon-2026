@@ -7,6 +7,7 @@ void interlock_motion_init(interlock_motion_t *m, const float home[3], float max
 {
     memset(m, 0, sizeof(*m));
     memcpy(m->pos, home, sizeof(m->pos));
+    memcpy(m->start, home, sizeof(m->start));   /* "current segment" = home -> home */
     m->max_decel = max_decel;
 }
 
