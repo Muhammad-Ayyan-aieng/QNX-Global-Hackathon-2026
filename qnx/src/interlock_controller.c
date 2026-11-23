@@ -90,8 +90,14 @@ static void on_tick(controller_t *c)
         const uint32_t ns = ns64 > UINT32_MAX ? UINT32_MAX : (uint32_t)ns64;
         c->stats.period_last_ns = ns;
         if (c->stats.period_min_ns == 0 || ns < c->stats.period_min_ns) c->stats.period_min_ns = ns;
-        if (ns > c->stats.period_max_ns) c->stats.period_max_ns = ns;
+        if (ns64 > c->stats.period_max_ns) c->stats.period_max_ns = ns64;
         if (ns > INTERLOCK_CONTROL_PERIOD_NS + INTERLOCK_CONTROL_PERIOD_NS / 2) c->stats.overruns++;
+        c->stats.period_sum_ns += ns64;
+        c->stats.period_count++;
+        const uint32_t us = ns / 1000u;
+        int b = 0;
+        while (b < INTERLOCK_PERIOD_BUCKETS - 1 && us > interlock_period_bucket_us[b]) b++;
+        c->stats.period_hist[b]++;
     }
     float dt = (c->last_tick_cycles != 0)
                    ? (float)interlock_cycles_to_s(now - c->last_tick_cycles)
@@ -212,6 +218,10 @@ int main(int argc, char *argv[])
     if (rc != EOK) {
         fprintf(stderr, "controller: cannot set priority %d: %s\n", prio, strerror(rc));
     }
+    rc = interlock_lock_memory();   /* no page fault may delay the control loop */
+    if (rc != EOK) {
+        fprintf(stderr, "controller: mlockall failed: %s (continuing)\n", strerror(rc));
+    }
     (void)interlock_uptime_ms();
 
     name_attach_t *attach = name_attach(NULL, INTERLOCK_CONTROLLER_NAME, 0);
@@ -287,6 +297,16 @@ int main(int argc, char *argv[])
         }
         case INTERLOCK_IPC_RESET: {
             interlock_ipc_result_t r = { on_reset(&c) };
+            MsgReply(rcvid, EOK, &r, sizeof(r));
+            break;
+        }
+        case INTERLOCK_IPC_STATS_RESET: {
+            /* Zero the timing statistics only; robot state is untouched. */
+            c.stats.period_min_ns = c.stats.period_max_ns = c.stats.overruns = 0;
+            c.stats.period_sum_ns = c.stats.period_count = 0;
+            memset(c.stats.period_hist, 0, sizeof(c.stats.period_hist));
+            c.last_tick_cycles = 0;
+            interlock_ipc_result_t r = { INTERLOCK_ACCEPT };
             MsgReply(rcvid, EOK, &r, sizeof(r));
             break;
         }

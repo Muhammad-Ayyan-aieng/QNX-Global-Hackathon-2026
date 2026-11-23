@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <string.h>
 
+#include <sys/mman.h>
 #include <sys/neutrino.h>
 #include <sys/siginfo.h>
 #include <sys/syspage.h>
@@ -16,6 +17,11 @@ int interlock_set_fifo_priority(int prio)
     memset(&param, 0, sizeof(param));
     param.sched_priority = prio;
     return pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+}
+
+int interlock_lock_memory(void)
+{
+    return mlockall(MCL_CURRENT | MCL_FUTURE) == 0 ? EOK : errno;
 }
 
 uint64_t interlock_now_us(void)

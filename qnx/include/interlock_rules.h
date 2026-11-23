@@ -65,6 +65,15 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
                                         const uint8_t *buf, size_t len,
                                         uint64_t now_us);
 
+/*
+ * Run the rules `iterations` times on synthetic packets (valid, unsafe and
+ * corrupted) using a private scratch state, so code and data are paged in and
+ * caches are warm before the first real command. Returns how many synthetic
+ * decisions matched their expected verdict (a self-test: should equal
+ * 4 * iterations).
+ */
+int interlock_warm_up_rules(const interlock_limits_t *lim, int iterations);
+
 const char *interlock_verdict_name(interlock_verdict_t v);
 const char *interlock_mode_name(unsigned mode);
 const char *interlock_fault_name(unsigned fault);

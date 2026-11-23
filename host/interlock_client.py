@@ -81,7 +81,9 @@ def main() -> int:
               f"{r.mode:<9} {'PASS' if ok else 'FAIL (expected ' + expected + ')'}")
 
         if r.verdict == "ACCEPT" and kind == "move":
-            time.sleep(a[3] / 1000.0 + 0.1)  # let the controller finish the move
+            # Let the controller finish the move. The QNX VM's clock was measured up
+            # to 9 % off the host's (M2), so allow 15 % + 0.2 s rather than an exact wait.
+            time.sleep(a[3] / 1000.0 * 1.15 + 0.2)
 
     hb.stop()
     print(f"\n{passed}/{len(SCENARIOS)} scenarios behaved as expected")

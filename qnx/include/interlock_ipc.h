@@ -38,6 +38,7 @@
 #define INTERLOCK_IPC_EXECUTE  (_IO_MAX + 2) /* validator -> controller */
 #define INTERLOCK_IPC_STATUS   (_IO_MAX + 3) /* anyone -> controller */
 #define INTERLOCK_IPC_RESET    (_IO_MAX + 4) /* validator -> controller */
+#define INTERLOCK_IPC_STATS_RESET (_IO_MAX + 5) /* interlock_ctl -> controller: zero timing stats */
 
 /* Pulse codes (user range starts at _PULSE_CODE_MINAVAIL). */
 #define INTERLOCK_PULSE_TICK      (_PULSE_CODE_MINAVAIL + 0)
@@ -75,6 +76,13 @@ typedef struct {
     uint32_t verdict;
 } interlock_ipc_result_t;
 
+/* Control-loop period histogram: upper bounds (microseconds) of each bucket;
+ * the last bucket is everything above the previous bound. Nominal period 1000 us. */
+#define INTERLOCK_PERIOD_BUCKETS 8
+static const uint32_t interlock_period_bucket_us[INTERLOCK_PERIOD_BUCKETS] __attribute__((unused)) = {
+    900, 1100, 1250, 1500, 2000, 5000, 20000, UINT32_MAX
+};
+
 /* Controller reply to STATUS. */
 typedef struct {
     uint16_t mode;            /* interlock_mode_t */
@@ -90,8 +98,11 @@ typedef struct {
     uint64_t moves_executed;
     uint32_t period_last_ns;  /* measured control-loop period */
     uint32_t period_min_ns;
-    uint32_t period_max_ns;
+    uint64_t period_max_ns;   /* 64-bit: a starved loop can stall for seconds */
     uint32_t overruns;        /* periods longer than 1.5x nominal */
+    uint64_t period_sum_ns;   /* for the mean: period_sum_ns / period_count */
+    uint64_t period_count;
+    uint32_t period_hist[INTERLOCK_PERIOD_BUCKETS]; /* see interlock_period_bucket_us */
 } interlock_ipc_status_t;
 
 /* Everything a server's MsgReceive() can get. */

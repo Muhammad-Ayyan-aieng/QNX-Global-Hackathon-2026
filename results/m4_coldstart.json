@@ -1,0 +1,35 @@
+{
+  "cold (-W: no lock, no warm-up)": {
+    "first_decision_us": {
+      "n": 5,
+      "min": 1.868,
+      "median": 2.011,
+      "p95": 2.608,
+      "max": 2.608
+    },
+    "second_decision_us": {
+      "n": 5,
+      "min": 0.851,
+      "median": 1.151,
+      "p95": 2.072,
+      "max": 2.072
+    }
+  },
+  "warm (mlockall + warm-up)": {
+    "first_decision_us": {
+      "n": 5,
+      "min": 1.48,
+      "median": 1.528,
+      "p95": 1.747,
+      "max": 1.747
+    },
+    "second_decision_us": {
+      "n": 5,
+      "min": 0.838,
+      "median": 1.056,
+      "p95": 1.393,
+      "max": 1.393
+    }
+  },
+  "date": "2026-11-23 04:16"
+}

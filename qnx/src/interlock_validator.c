@@ -95,14 +95,16 @@ int main(int argc, char *argv[])
 {
     int prio = INTERLOCK_PRIO_VALIDATOR;
     int quiet = 0;
+    int warm = 1;
     int opt;
 
-    while ((opt = getopt(argc, argv, "p:q")) != -1) {
+    while ((opt = getopt(argc, argv, "p:qW")) != -1) {
         switch (opt) {
         case 'p': prio = atoi(optarg); break;
         case 'q': quiet = 1; break;
+        case 'W': warm = 0; break;   /* measurement only: skip memory lock + warm-up */
         default:
-            fprintf(stderr, "usage: %s [-p priority] [-q]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-p priority] [-q] [-W]\n", argv[0]);
             return EXIT_FAILURE;
         }
     }
@@ -113,17 +115,34 @@ int main(int argc, char *argv[])
     }
     (void)interlock_uptime_ms();
 
-    name_attach_t *attach = name_attach(NULL, INTERLOCK_VALIDATOR_NAME, 0);
-    if (attach == NULL) {
-        perror("validator: name_attach");
-        return EXIT_FAILURE;
-    }
-
     interlock_limits_t limits;
     interlock_state_t state;
     const float home[3] = { 0.0f, 0.0f, 0.3f };
     interlock_default_limits(&limits);
     interlock_state_init(&state, home);
+
+    /* Cold-start fix (M4): lock all memory and run the rules on synthetic
+     * packets before registering, so the first real command does not pay for
+     * page faults and first-touch costs. Uses a scratch state, so the real
+     * sequence and freshness history start clean. */
+    if (warm) {
+        rc = interlock_lock_memory();
+        if (rc != EOK) {
+            fprintf(stderr, "validator: mlockall failed: %s (continuing)\n", strerror(rc));
+        }
+        const uint64_t w0 = ClockCycles();
+        const int ok = interlock_warm_up_rules(&limits, 500);
+        printf("validator: memory locked, rules warmed up in %llu us (self-test %d/2000)\n",
+               (unsigned long long)(interlock_cycles_to_ns(ClockCycles() - w0) / 1000u), ok);
+    } else {
+        printf("validator: cold start (no memory lock, no warm-up)\n");
+    }
+
+    name_attach_t *attach = name_attach(NULL, INTERLOCK_VALIDATOR_NAME, 0);
+    if (attach == NULL) {
+        perror("validator: name_attach");
+        return EXIT_FAILURE;
+    }
 
     validator_stats_t stats;
     memset(&stats, 0, sizeof(stats));

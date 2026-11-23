@@ -46,6 +46,10 @@ int main(int argc, char *argv[])
     if (rc != EOK) {
         fprintf(stderr, "watchdog: cannot set priority %d: %s\n", prio, strerror(rc));
     }
+    rc = interlock_lock_memory();   /* no page fault may delay a safety check */
+    if (rc != EOK) {
+        fprintf(stderr, "watchdog: mlockall failed: %s (continuing)\n", strerror(rc));
+    }
     (void)interlock_uptime_ms();
 
     name_attach_t *attach = name_attach(NULL, INTERLOCK_WATCHDOG_NAME, 0);

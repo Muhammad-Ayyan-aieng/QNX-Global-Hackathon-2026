@@ -11,6 +11,10 @@
 /* Run the calling thread at a SCHED_FIFO priority. Returns 0 or an errno. */
 int interlock_set_fifo_priority(int prio);
 
+/* Lock all current and future memory of the process into RAM (mlockall), so
+ * no page fault can delay a safety decision. Returns 0 or an errno. */
+int interlock_lock_memory(void);
+
 /* CLOCK_MONOTONIC in microseconds (the time base for freshness checks). */
 uint64_t interlock_now_us(void);
 

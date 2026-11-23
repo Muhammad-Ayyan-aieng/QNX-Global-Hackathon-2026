@@ -1,0 +1,20 @@
+{
+  "trials": 10,
+  "failed": 0,
+  "kill_to_detection_ms": {
+    "n": 10,
+    "min": 7.426,
+    "median": 14.382,
+    "p95": 18.762,
+    "max": 18.762
+  },
+  "kill_to_brake_ms": {
+    "n": 10,
+    "min": 7.426,
+    "median": 14.382,
+    "p95": 18.862,
+    "max": 18.862
+  },
+  "watchdog_period_ms": 10,
+  "date": "2026-11-23 04:06"
+}

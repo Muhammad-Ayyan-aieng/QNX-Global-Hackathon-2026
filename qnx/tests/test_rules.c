@@ -274,6 +274,13 @@ static void test_geometry(void)
     EXPECT(interlock_segment_hits_box(c0, c0, &b), "point inside box");
 }
 
+static void test_warm_up(void)
+{
+    interlock_limits_t lim;
+    interlock_default_limits(&lim);
+    EXPECT(interlock_warm_up_rules(&lim, 50) == 200, "warm-up self-test: all 200 synthetic verdicts as expected");
+}
+
 void test_motion_all(void); /* test_motion.c */
 
 int main(void)
@@ -282,6 +289,7 @@ int main(void)
     test_control_messages();
     test_freshness();
     test_geometry();
+    test_warm_up();
     test_motion_all();
     return test_report();
 }

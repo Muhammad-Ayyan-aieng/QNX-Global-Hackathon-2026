@@ -51,6 +51,9 @@ Interlock RT status
 | Power-up | Starts in SAFE_STOP; needs a live AI heartbeat and an explicit RESET |
 | Planner missions (pick → inspect → pack) | Too-fast and through-the-zone moves rejected; the planner re-plans (slower, detour); in 1,222 telemetry frames the robot was never off an approved segment |
 | A live local AI (Ollama, CPU) plans the mission | Its own unscripted mistakes were rejected: an invented location **inside the operator zone** (`REJECT_KEEPOUT`) and 11.5-day move durations (`REJECT_DURATION`). 0 invariant violations in 9,714 and 6,845 frames. |
+| Fault injection, repeated (M4) | AI heartbeat loss ×20: detected at 201–210 ms, braking 0.0–0.1 ms later. Validator kill ×10: braking 7–19 ms after the kill. |
+| 3,000 fuzzed messages · 100 random safe moves | **0** unsafe or garbage messages accepted, 0 crashes · **0** false rejections |
+| CPU hog at every QNX priority | The 1 ms control loop (priority 50) kept its timing under loads up to priority 45; load above the network stack cut off the AI → safe stop ([table](docs/milestones/M4-fault-injection-and-evidence.md)) |
 
 Timings are observed in QEMU nested inside WSL2, not hard real-time guarantees. We measured
 that environment's own jitter (worst 1 ms loop period 5.67 ms; guest clock 7–9 % off the host)

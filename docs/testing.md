@@ -8,7 +8,7 @@ We test at five levels. Each level answers a different question.
 | 2. Rule scenarios | Does every rule work on real QNX, through the network and message passing? | QNX 8.0 target + host | `bash scripts/run_milestone1.sh` |
 | 3. Fail-safe scenarios | Does the robot stay safe when the AI or Interlock itself fails? | QNX 8.0 target + host | `bash scripts/run_milestone2.sh` |
 | 4. Planner missions (M3) | With planners driving, does the robot only ever move along approved segments? | QNX 8.0 target + host | `bash scripts/run_milestone3.sh` |
-| 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | Planned |
+| 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | `python3 host/m4_load.py <ip>` · `python3 host/m4_faults.py <ip> all` |
 
 ## 1. Unit tests: 65/65
 
@@ -105,14 +105,21 @@ M3 limitations.
   running 7–9 % apart from the host's, and the 1 ms control loop showing a worst period of
   5.67 ms (37 overruns in 17,479 ticks). These numbers describe the test environment. They are
   not a claim about QNX on real hardware.
-* The first decision after a fresh boot was once 524 µs because of first-touch page faults. M4
-  will remove that and measure before and after.
+* The first decision after a fresh boot was once 524 µs because of first-touch page faults. M4 added
+  memory locking and a warm-up; across 10 fresh starts the first decision then took 1.5 µs median
+  (2.0 µs without the fix). The 524 µs case did not reappear in either mode.
 
-## Planned (M4)
+## 6. Fault injection and load (M4)
 
-* Repeated fault runs with detection rates and time distributions (min, median, p99, max).
-* Control-loop jitter with and without CPU load, with default and fixed server priorities.
-* Random fuzzing: no random input may ever be accepted or crash a process.
-* False-rejection check on a large set of random valid moves.
+Files: [`host/m4_load.py`](../host/m4_load.py), [`host/m4_faults.py`](../host/m4_faults.py); raw
+results in [`results/`](../results/). Full tables in
+[M4 results](milestones/M4-fault-injection-and-evidence.md#7-results-qnx-80-qemukvm-2-vcpus-nov-23).
 
-Results will be saved in `results/` and summarised here.
+| Experiment | Result (Nov 23) |
+|---|---|
+| CPU hog at priorities 10–65 while the robot works | Loop at priority 50 kept its timing under loads at 10–45; loads above the network stack (21) cut off the AI → safe stop; loads above the controller starved it (by design of that experiment) |
+| AI heartbeat loss ×20 | Detected at 201–210 ms (timeout 200 ms); braking 0.0–0.1 ms after detection; 0 failed trials |
+| Validator kill ×10 | Detection and braking 7.4–18.8 ms after the kill command; 0 failed trials |
+| Fuzzing ×3,000 | 0 unsafe or garbage messages accepted; 0 crashes; 18,957 frames, 0 invariant violations |
+| Random safe moves ×100 | 100/100 accepted (0 false rejections) |
+| Cold start ×10 | First decision 1.5 µs median with the fix, 2.0 µs without |

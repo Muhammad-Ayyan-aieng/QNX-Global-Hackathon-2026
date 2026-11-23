@@ -79,6 +79,8 @@ We built everything with `qcc` from QNX SDP 8.0 and ran it on QNX 8.0 in **QEMU 
 
 **Results on QNX:** 13/13 rule scenarios and 18/18 fail-safe checks. With a **live local AI** (`qwen2.5:3b` on the laptop's CPU) planning the pick → inspect → pack task, the model made mistakes nobody scripted. Once it invented a "packing" spot **inside the operator zone**, and in another run it asked for move durations of **11.5 days**. Interlock rejected every one, and **in every telemetry frame (up to 9,714 per run) the robot stayed on an approved path**: never in the operator zone, never outside the workspace.
 
+**Stress tests on QNX:** 20 random AI dropouts mid-move were each detected at $201$–$210\ \text{ms}$ (timeout $200\ \text{ms}$), and braking started $\le 0.1\ \text{ms}$ later. 10 kills of the safety-checking process led to braking within $19\ \text{ms}$. Of **3,000 fuzzed messages, 0 unsafe ones were accepted**, and **100/100 random safe moves** went through. With a CPU hog at every priority level, the $1\ \text{ms}$ control loop kept its timing under any load below it, which is exactly what QNX's priority scheduling promises.
+
 ## Challenges we ran into
 
 - **The clocks didn't agree, and not just by an offset.** Our first stale-message check assumed the host and QNX clocks tick at the same rate. Testing proved otherwise: QNX in QEMU, nested inside WSL2, ran **7–9 % apart** from the host, so after about a second every message looked late and the robot braked for no reason. We measured the drift and redesigned the check: Interlock fits a least-squares line (offset + drift rate) through the last 2 s of on-time messages and measures each new message against it:

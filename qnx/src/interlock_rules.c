@@ -235,6 +235,46 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
     }
 }
 
+int interlock_warm_up_rules(const interlock_limits_t *lim, int iterations)
+{
+    interlock_state_t scratch;
+    const float home[3] = { 0.0f, 0.0f, 0.3f };
+    interlock_state_init(&scratch, home);
+    int matched = 0;
+    uint64_t now = 1000000;
+
+    for (int i = 0; i < iterations; i++) {
+        interlock_cmd_wire_t c;
+        memset(&c, 0, sizeof(c));
+        c.magic   = INTERLOCK_MAGIC;
+        c.version = INTERLOCK_VERSION;
+        c.type    = INTERLOCK_MSG_COMMAND;
+        now += 1000;
+        c.sent_us = now - 500;
+
+        /* 1) safe move, 2) too fast, 3) through the keep-out zone, 4) corrupted */
+        const struct { float x, y, z; uint32_t ms; interlock_verdict_t want; int corrupt; } cases[4] = {
+            { 0.05f, 0.05f, 0.30f, 1000, INTERLOCK_ACCEPT, 0 },
+            { -0.40f, 0.00f, 0.30f, 200, INTERLOCK_REJECT_VELOCITY, 0 },
+            { 0.40f, 0.00f, 0.30f, 5000, INTERLOCK_REJECT_KEEPOUT, 0 },
+            { 0.00f, 0.00f, 0.30f, 1000, INTERLOCK_REJECT_CRC, 1 },
+        };
+        for (int k = 0; k < 4; k++) {
+            c.seq = (uint32_t)(i * 4 + k + 1);
+            c.target_m[0] = cases[k].x;
+            c.target_m[1] = cases[k].y;
+            c.target_m[2] = cases[k].z;
+            c.duration_ms = cases[k].ms;
+            c.crc32 = interlock_crc32(&c, offsetof(interlock_cmd_wire_t, crc32)) ^ (uint32_t)cases[k].corrupt;
+            memcpy(scratch.position_m, home, sizeof(home));   /* always judge from home */
+            const interlock_decision_t d =
+                interlock_evaluate(lim, &scratch, (const uint8_t *)&c, sizeof(c), now);
+            matched += (d.verdict == cases[k].want);
+        }
+    }
+    return matched;
+}
+
 const char *interlock_verdict_name(interlock_verdict_t v)
 {
     static const char *const names[INTERLOCK_VERDICT_COUNT] = {

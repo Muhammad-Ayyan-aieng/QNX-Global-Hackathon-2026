@@ -192,7 +192,7 @@ int main(int argc, char *argv[])
             memcpy(t.segment_start_m, s.segment_start_m, sizeof(t.segment_start_m));
             memcpy(t.segment_end_m, s.segment_end_m, sizeof(t.segment_end_m));
             t.moves_executed = (uint32_t)s.moves_executed;
-            t.period_max_us  = s.period_max_ns / 1000u;
+            t.period_max_us  = (uint32_t)(s.period_max_ns / 1000u);
             t.overruns       = s.overruns;
         } else {
             t.mode  = INTERLOCK_MODE_UNKNOWN;   /* controller unreachable */

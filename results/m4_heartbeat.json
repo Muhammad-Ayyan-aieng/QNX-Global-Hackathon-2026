@@ -1,0 +1,21 @@
+{
+  "trials": 20,
+  "failed": 0,
+  "heartbeat_age_at_detection_ms": {
+    "n": 20,
+    "min": 201,
+    "median": 205.5,
+    "p95": 210,
+    "max": 210
+  },
+  "watchdog_to_brake_ms": {
+    "n": 20,
+    "min": 0.0,
+    "median": 0.1,
+    "p95": 0.1,
+    "max": 0.1
+  },
+  "timeout_ms": 200,
+  "watchdog_period_ms": 10,
+  "date": "2026-11-23 04:04"
+}

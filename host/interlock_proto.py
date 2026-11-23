@@ -182,17 +182,39 @@ class Link:
     def __init__(self, host: str, port: int = PORT, timeout: float = 1.0):
         self.addr = (host, port)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.timeout = timeout
         self.sock.settimeout(timeout)
         self.lock = threading.Lock()
 
     def request(self, pkt: bytes) -> Optional[Reply]:
+        """Send one message and return ITS reply (or None on timeout).
+
+        A reply that arrives after its request timed out would otherwise be
+        mistaken for the reply to the next request. Every reply echoes the
+        request's sequence number (or 0 if the request could not be parsed),
+        so replies for any other sequence number are stale and discarded."""
+        want = struct.unpack_from("<I", pkt, 8)[0] if len(pkt) >= 12 else 0
         with self.lock:
             self.sock.sendto(pkt, self.addr)
-            try:
-                data, _ = self.sock.recvfrom(64)
-            except socket.timeout:
-                return None
-        return Reply.parse(data)
+            deadline = time.monotonic() + self.sock.gettimeout()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self.sock.settimeout(remaining)
+                try:
+                    data, _ = self.sock.recvfrom(64)
+                except socket.timeout:
+                    return None
+                finally:
+                    self.sock.settimeout(self.timeout)
+                try:
+                    reply = Reply.parse(data)
+                except ValueError:
+                    continue
+                if reply.seq in (want, 0):
+                    return reply
+                # else: stale reply to an earlier request - ignore it
 
 
 class Heartbeat:
@@ -204,6 +226,8 @@ class Heartbeat:
         self.seq = initial_seq()
         self.last_sent = 0.0
         self.last_reply: Optional[Reply] = None
+        self.sent = 0       # heartbeats sent
+        self.acked = 0      # heartbeats answered with HEARTBEAT_ACK
         self._run = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -226,7 +250,10 @@ class Heartbeat:
         while self._run.is_set():
             self.seq += 1
             self.last_sent = time.monotonic()
+            self.sent += 1
             self.last_reply = self.link.request(pack_ctrl(MSG_HEARTBEAT, self.seq))
+            if self.last_reply is not None and self.last_reply.verdict == "HEARTBEAT_ACK":
+                self.acked += 1
             nxt += self.period
             time.sleep(max(0.0, nxt - time.monotonic()))
 
