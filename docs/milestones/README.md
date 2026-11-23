@@ -13,7 +13,7 @@ leave the visual parts (simulator and dashboard) for later.
 | M2 | [Fail-safe runtime](M2-fail-safe-runtime.md) | Robot stops safely when the AI or Interlock fails | ✅ Done | Nov 21 (planned Nov 24–30) |
 | M3 | [Robot simulator and AI planner](M3-simulator-and-planner.md) | A real AI drives a simulated arm through Interlock | ✅ Done | Nov 23 (planned Nov 22–27) |
 | M4 | [Fault injection and real-time evidence](M4-fault-injection-and-evidence.md) | Repeatable fault tests and timing proof under load | ✅ Done | Nov 23 (planned Nov 28 – Dec 3) |
-| M5 | [Dashboard and product polish](M5-dashboard.md) | Live view of decisions, health and timing | Planned | Dec 4–9 |
+| M5 | [Dashboard and product polish](M5-dashboard.md) | Live view of decisions, health and timing (built around M4) | ✅ Done | Nov 23 (planned Dec 4–9) |
 | M6 | [Submission](M6-submission.md) | Public repo, video, Devpost entry, codelab | Planned | Dec 10–15 |
 
 Hackathon deadline: **December 15, 2026, 7:00 pm GMT.**

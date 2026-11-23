@@ -60,6 +60,21 @@
   .pill.info { background: rgba(76,194,255,.15); color: var(--accent); }
   .pill.warn { background: rgba(255,176,32,.15); color: var(--warn); }
   .meta { color: var(--muted); font-size: 12px; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; border-radius: 6px 6px 0 0; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  .tabpane[hidden] { display: none; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid2 button { width: 100%; text-align: left; }
+  .hist { margin-top: 8px; font-size: 12px; }
+  .hrow { display: grid; grid-template-columns: 64px 1fr 72px; gap: 6px; align-items: center; margin: 2px 0; }
+  .hbar { height: 10px; background: var(--accent); border-radius: 3px; min-width: 1px; }
+  .hbar.late { background: var(--warn); } .hbar.bad { background: var(--bad); }
+  .evid { max-height: 46vh; overflow-y: auto; font-size: 12.5px; }
+  .evid table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; }
+  .evid th, .evid td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .evid th { color: var(--muted); font-weight: 600; }
+  .evid h3 { font-size: 12px; margin: 8px 0 2px; color: var(--text); }
   @media (max-width: 900px) {
     main { grid-template-columns: 1fr; height: auto; }
     .stage { height: 70vw; }
@@ -91,7 +106,12 @@
         <span>Control loop</span><span id="loop">—</span>
       </div>
     </div>
-    <div class="card">
+    <div class="tabs">
+      <button class="on" data-tab="mission">Mission</button>
+      <button data-tab="faults">Faults (M4)</button>
+      <button data-tab="evidence">Evidence (M4)</button>
+    </div>
+    <div class="card tabpane" id="tab-mission">
       <h2>Mission</h2>
       <textarea id="task"></textarea>
       <div class="row">
@@ -104,6 +124,36 @@
         <button class="danger" id="hb">Kill AI heartbeat</button>
         <button id="reset">Reset</button>
       </div>
+    </div>
+    <div class="card tabpane" id="tab-faults" hidden>
+      <h2>Inject a fault on the live system</h2>
+      <div class="grid2">
+        <button class="danger" data-fault="ai_silent">AI goes silent</button>
+        <button class="danger" data-fault="kill_validator">Kill validator</button>
+        <button data-fault="restart_validator">Restart validator</button>
+        <button data-fault="stale">Stale command (300 ms)</button>
+        <button data-fault="stranger">Second program</button>
+        <button data-fault="fuzz" data-count="300">Fuzz 300 packets</button>
+      </div>
+      <div class="row">
+        <select id="loadPrio" style="flex:1">
+          <option value="10">CPU hog at priority 10 (below all)</option>
+          <option value="25">… 25 (above network stack)</option>
+          <option value="35">… 35 (above gateway)</option>
+          <option value="45" selected>… 45 (above validator)</option>
+          <option value="55">… 55 (above controller!)</option>
+        </select>
+        <button class="danger" id="load">Run 6 s</button>
+      </div>
+      <div class="note">After a fault the robot should brake and stop; press Reset (with the AI heartbeat on) to continue.</div>
+      <h2 style="margin-top:12px">QNX control loop (1 ms), live from interlock_ctl
+        <button id="statsReset" style="float:right;padding:1px 8px;font-size:11px">reset</button></h2>
+      <div class="meta" id="loopSummary">waiting for QNX…</div>
+      <div class="hist" id="hist"></div>
+    </div>
+    <div class="card tabpane evid" id="tab-evidence" hidden>
+      <h2>Recorded M4 results (results/)</h2>
+      <div id="evidence">loading…</div>
     </div>
     <div class="card log" id="log">
       <h2>Decisions</h2>
@@ -289,9 +339,63 @@ function onEvent(ev) {
     case "reset": log(`<span class="pill ${ev.verdict === "ACCEPT" ? "ok" : "bad"}">RESET</span>${esc(ev.verdict)} · mode ${esc(ev.mode)}`); break;
     case "log": log(`<span class="pill info">INFO</span>${esc(ev.text)}`); break;
     case "error": log(`<span class="pill bad">ERROR</span>${esc(ev.text)}`); break;
+    case "fault": log(`<span class="pill warn">FAULT</span>${esc(FAULT_NAME[ev.fault] || ev.fault)}` +
+                      `${ev.params && ev.params.priority ? " at priority " + esc(ev.params.priority) : ""}`); break;
+    case "fault_result": log(`<span class="pill ${ev.reaction_ms !== undefined ? "ok" : "info"}">RESULT</span>${esc(ev.text)}`); break;
+    case "qnxstats": renderHist(ev); break;
     case "done": log(`<span class="pill ${ev.result === "completed" ? "ok" : "warn"}">DONE</span>${esc(ev.result)} ` +
                      `<span class="meta">· ${ev.accepted} accepted, ${ev.rejected} rejected, ${ev.replans} re-plans${ev.seconds ? ", " + ev.seconds + " s" : ""}</span>`); break;
   }
+}
+
+const FAULT_NAME = { ai_silent: "AI goes silent", kill_validator: "validator killed", restart_validator: "validator restart",
+  cpu_load: "CPU hog", stale: "stale command", stranger: "second program", fuzz: "fuzzed packets" };
+
+function renderHist(s) {
+  const total = Math.max(1, s.count), late = s.hist.slice(3).reduce((a, b) => a + b, 0);
+  $("loopSummary").textContent = `${s.count.toLocaleString()} periods · mean ${(s.mean_us / 1000).toFixed(3)} ms · ` +
+    `worst ${(s.max_us / 1000).toFixed(2)} ms · ${(100 * late / total).toFixed(2)} % over 1.25 ms · ${s.overruns} overruns`;
+  const maxLog = Math.log10(Math.max(...s.hist, 1) + 1);
+  $("hist").innerHTML = s.hist.map((n, i) => {
+    const w = n ? Math.max(1, 100 * Math.log10(n + 1) / maxLog) : 0;
+    const cls = i >= 5 ? "bad" : i >= 3 ? "late" : "";
+    return `<div class="hrow"><span class="meta">${s.buckets[i]} ms</span><div><div class="hbar ${cls}" style="width:${w}%"></div></div>` +
+           `<span class="meta">${n.toLocaleString()}</span></div>`;
+  }).join("") + `<div class="note">bar length is logarithmic</div>`;
+}
+
+const row = (cells, th) => `<tr>${cells.map((c) => `<${th ? "th" : "td"}>${c}</${th ? "th" : "td"}>`).join("")}</tr>`;
+const dist = (d, unit) => d && d.n ? [d.min, d.median, d.p95, d.max].map((v) => `${v} ${unit}`) : ["—", "—", "—", "—"];
+
+async function renderEvidence() {
+  const e = await (await fetch("/api/evidence")).json();
+  let h = "";
+  if (e.heartbeat) h += `<h3>AI heartbeat lost mid-move · ${e.heartbeat.trials} trials, ${e.heartbeat.failed} failed</h3><table>` +
+    row(["", "min", "median", "p95", "max"], true) +
+    row(["heartbeat age at detection (timeout 200 ms)", ...dist(e.heartbeat.heartbeat_age_at_detection_ms, "ms")]) +
+    row(["detection → braking", ...dist(e.heartbeat.watchdog_to_brake_ms, "ms")]) + `</table>`;
+  if (e.validator) h += `<h3>Validator killed mid-move · ${e.validator.trials} trials, ${e.validator.failed} failed</h3><table>` +
+    row(["", "min", "median", "p95", "max"], true) +
+    row(["kill → braking", ...dist(e.validator.kill_to_brake_ms, "ms")]) + `</table>`;
+  if (e.fuzz) h += `<h3>Fuzzing · ${e.fuzz.messages} messages</h3><table>` +
+    row(["unsafe or garbage accepted", `<b>${e.fuzz.unsafe_or_garbage_accepted}</b>`]) +
+    row(["crashed processes", e.fuzz.interlock_processes_alive === "6" ? "0 (all 6 alive)" : esc(e.fuzz.interlock_processes_alive)]) +
+    row(["telemetry frames off an approved path / in the operator zone",
+         `${e.fuzz.frames_on_unapproved_segment} / ${e.fuzz.frames_in_operator_zone} of ${e.fuzz.telemetry_frames.toLocaleString()}`]) +
+    row(["verdicts", Object.entries(e.fuzz.verdicts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(", ")]) + `</table>`;
+  if (e.safe) h += `<h3>Random safe moves</h3><table>` +
+    row(["accepted", `${(e.safe.verdicts.ACCEPT || 0)} / ${e.safe.moves}`]) + row(["false rejections", `<b>${e.safe.false_rejections}</b>`]) + `</table>`;
+  if (e.load) h += `<h3>CPU hog at each QNX priority (2 threads, 8 s)</h3><table>` +
+    row(["load prio", "loop worst", "cmd timeouts", "heartbeats acked", "robot after"], true) +
+    e.load.map((r) => row([esc(r.level), r.loop_max_us ? (r.loop_max_us / 1000).toFixed(1) + " ms" : "—", esc(r.cmd_timeouts),
+                           `${esc(r.heartbeats_acked)}/${esc(r.heartbeats_sent)}`, `${esc(r.mode_after)} (${esc(r.fault_after)})`])).join("") +
+    `</table><div class="note">Reference priorities: watchdog 60, controller 50, validator 40, gateway 30, network stack 21.</div>`;
+  if (e.coldstart) h += `<h3>Cold start</h3><table>` + row(["", "first command median / max"], true) +
+    Object.entries(e.coldstart).filter(([k]) => k !== "date").map(([k, v]) => {
+      const d = v.first_command_us || v.first_decision_us;
+      return row([esc(k), d ? `${d.median} / ${d.max} µs` : "—"]);
+    }).join("") + `</table>`;
+  $("evidence").innerHTML = h || "no results found in results/";
 }
 
 function tick() {
@@ -326,6 +430,22 @@ async function init() {
   $("stop").onclick = () => post("/api/stop");
   $("hb").onclick = async () => { const r = await post("/api/heartbeat", { on: !hbOn }); hbOn = r.heartbeat; tick(); };
   $("reset").onclick = () => post("/api/reset");
+
+  // tabs
+  document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+    for (const t of ["mission", "faults", "evidence"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+    if (b.dataset.tab === "evidence") renderEvidence();
+  });
+  // fault injection (M4, live)
+  const fault = async (kind, params) => {
+    const r = await post("/api/fault", { kind, params: params || {} });
+    if (!r.ok) log(`<span class="pill bad">ERROR</span>${esc(r.error)}`);
+  };
+  document.querySelectorAll("[data-fault]").forEach((b) => b.onclick = () =>
+    fault(b.dataset.fault, b.dataset.count ? { count: +b.dataset.count } : {}));
+  $("load").onclick = () => fault("cpu_load", { priority: +$("loadPrio").value, seconds: 6 });
+  $("statsReset").onclick = () => post("/api/stats-reset");
 
   const es = new EventSource("/events");
   es.onmessage = (m) => onEvent(JSON.parse(m.data));

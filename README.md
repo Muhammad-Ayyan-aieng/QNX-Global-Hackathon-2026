@@ -13,7 +13,7 @@ behaving.
 
 QNX Global Hackathon 2026 entry, **Robotics & Medical** category.
 
-> **Status: Milestones 0–4 complete.** Six QNX processes (watchdog, controller, validator, gateway,
+> **Status: Milestones 0–5 complete.** Six QNX processes (watchdog, controller, validator, gateway,
 > telemetry, resource manager) run on QNX 8.0 (x86_64, QEMU/KVM). AI planners, including a **live
 > local AI model** (Ollama `qwen2.5:3b`), drive a simulated arm through Interlock, shown live in the
 > browser (Interlock Studio). Results on the target: 13/13 rule scenarios, 23/23 fail-safe checks,
@@ -134,7 +134,7 @@ bash scripts/run_milestone1.sh <qnx-ip>  # 13 rule scenarios
 bash scripts/run_milestone2.sh <qnx-ip>  # fail-safe scenarios + logs + cat /dev/interlock
 bash scripts/run_milestone3.sh <qnx-ip> --ollama   # planner missions + live local AI + telemetry invariant
 
-# 5. Interlock Studio: simulator and control panel in the browser
+# 5. Interlock Studio: simulator, fault-injection buttons (M4) and evidence view in the browser
 ~/interlock-venv/bin/python host/studio.py <qnx-ip>      # then open http://localhost:8080
 
 # local AI planner: Ollama on Windows (ollama pull qwen2.5:3b), then in a Windows terminal:

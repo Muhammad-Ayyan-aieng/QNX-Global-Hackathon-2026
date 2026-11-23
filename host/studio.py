@@ -25,6 +25,7 @@ from interlock_proto import Heartbeat, Session, TelemetryClient
 from mission import Mission
 from planner import (DEFAULT_TASK, HOME, LOCATIONS, OPERATOR_ZONE, WORKSPACE, ClaudePlanner,
                      OllamaPlanner, make_planner)
+from studio_faults import FaultInjector, QnxStats, load_evidence
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -69,6 +70,8 @@ class Studio:
         self._last_tel = 0.0
         self.telemetry = TelemetryClient(qnx_host, on_frame=self._on_frame)
         self.telemetry.start()
+        self.faults = FaultInjector(self)                    # M4 faults, live (M5)
+        self.qnxstats = QnxStats(qnx_host, self.hub.publish)  # loop histogram from QNX
 
     # ---------------------------------------------------------------- events
     def _on_frame(self, f):
@@ -150,11 +153,14 @@ def make_handler(studio: Studio):
 
         def _json(self, obj, code=200):
             body = json.dumps(obj).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass   # the browser went away; nothing to do
 
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
@@ -176,6 +182,8 @@ def make_handler(studio: Studio):
                 self.wfile.write(body)
             elif self.path == "/api/state":
                 self._json(studio.state())
+            elif self.path == "/api/evidence":
+                self._json(load_evidence())
             elif self.path == "/events":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -208,6 +216,11 @@ def make_handler(studio: Studio):
                 self._json(studio.set_heartbeat(bool(body.get("on"))))
             elif self.path == "/api/reset":
                 self._json(studio.reset())
+            elif self.path == "/api/fault":
+                self._json(studio.faults.run(str(body.get("kind", "")), body.get("params") or {}))
+            elif self.path == "/api/stats-reset":
+                threading.Thread(target=studio.qnxstats.reset, daemon=True).start()
+                self._json({"ok": True})
             else:
                 self.send_error(404)
 

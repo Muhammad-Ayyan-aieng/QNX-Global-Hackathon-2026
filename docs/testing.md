@@ -9,6 +9,7 @@ We test at five levels. Each level answers a different question.
 | 3. Fail-safe scenarios | Does the robot stay safe when the AI or Interlock itself fails? | QNX 8.0 target + host | `bash scripts/run_milestone2.sh` |
 | 4. Planner missions (M3) | With planners driving, does the robot only ever move along approved segments? | QNX 8.0 target + host | `bash scripts/run_milestone3.sh` |
 | 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | `python3 host/m4_load.py <ip>` · `python3 host/m4_faults.py <ip> all` |
+| 6. Dashboard (M5) | Does every fault button, the live timing and the evidence view work against the live system? | Studio + QNX target | `python3 host/m5_check.py --ollama` (Studio running): 18/18 |
 
 ## 1. Unit tests: 79/79
 

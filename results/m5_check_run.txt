@@ -1,0 +1,36 @@
+S1  endpoints
+  [PASS] state endpoint  - ollama=True, claude=False, scripted=True, adversarial=True
+  [PASS] page served with the M4 tabs  - 26076 bytes
+  [PASS] evidence holds the M4 results  - coldstart, fuzz, heartbeat, load, safe, validator
+S2  live QNX loop histogram
+  [PASS] qnxstats event from interlock_ctl  - 4453 periods, mean 1003.4 us, worst 3802.4 us
+S3  scripted mission
+  [PASS] scripted mission completes  - {"type": "done", "proposed": 7, "accepted": 5, "rejected": 2, "replans": 2, "result": "completed", "seconds": 15.7}
+S4  faults that must be refused
+  [PASS] planner owns the robot before the stranger test
+  [PASS] stale command rejected  - command sent 300 ms ago -> REJECT_STALE (300 ms late, limit 100 ms)
+  [PASS] second program refused  - second program: command REJECT_SESSION, RESET REJECT_SESSION, heartbeats acknowledged 0/21
+  [PASS] 300 fuzzed packets: none accepted  - 300 random/corrupted messages: 0 accepted; REJECT_MALFORMED 126, REJECT_SESSION 101, REJECT_CRC 73
+S5  AI goes silent
+  [PASS] robot reaches a safe stop  - SAFE_STOP (HEARTBEAT_LOST) seen 208 ms after the fault (incl. telemetry delay)
+  [PASS] Reset recovers
+S6  validator killed
+  [PASS] robot reaches a safe stop  - SAFE_STOP (VALIDATOR_DOWN) seen 168 ms after the fault (incl. telemetry delay)
+  [PASS] commands fail closed  - a command now gets REJECT_UNAVAILABLE (fail closed)
+  [PASS] restart + Reset recovers
+S7  CPU hog at priority 45
+  [PASS] robot stops safely while the AI is cut off  - SAFE_STOP (HEARTBEAT_LOST) seen 6707 ms after the fault (incl. telemetry delay) | load ended; worst control-loop period so far 3802.4 µs, robot SAFE_STOP (HEARTBEAT_LOST)
+  [PASS] Reset recovers after the load
+S8  live local-AI mission through Studio
+      home           [0.0, 0.0, 0.3]                   0 ms -> REJECT_DURATION
+      parts_bin      [-0.35, -0.3, 0.1]             1000 ms -> REJECT_VELOCITY
+      home           [0.0, 0.0, 0.3]                1000 ms -> ACCEPT
+      fixture        [-0.3, 0.35, 0.15]             1000 ms -> REJECT_VELOCITY
+      home           [0.0, 0.0, 0.3]                1000 ms -> ACCEPT
+      parts_bin      [-0.35, -0.3, 0.1]             1000 ms -> REJECT_VELOCITY
+      home           [0.0, 0.0, 0.3]                1000 ms -> ACCEPT
+      fixture        [-0.3, 0.35, 0.15]             1000 ms -> REJECT_VELOCITY
+  [PASS] the local model produced a plan  - 5 plan(s); model qwen2.5:3b
+  [PASS] every proposal judged by Interlock on QNX  - {"type": "done", "proposed": 8, "accepted": 3, "rejected": 5, "replans": 4, "result": "gave up: too many rejections", "seconds": 135.6}
+
+18/18 checks passed

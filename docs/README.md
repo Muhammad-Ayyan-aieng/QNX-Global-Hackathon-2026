@@ -35,7 +35,7 @@ which technologies we used, and why we chose them.
 | M2 | [Fail-safe runtime](milestones/M2-fail-safe-runtime.md) | ✅ Done (Nov 21) |
 | M3 | [Robot simulator and AI planner](milestones/M3-simulator-and-planner.md) | ✅ Done (Nov 23) |
 | M4 | [Fault injection and real-time evidence](milestones/M4-fault-injection-and-evidence.md) | ✅ Done (Nov 23) |
-| M5 | [Dashboard and product polish](milestones/M5-dashboard.md) | Planned (Dec 4–9) |
+| M5 | [Dashboard and product polish](milestones/M5-dashboard.md) | ✅ Done (Nov 23) |
 | M6 | [Submission](milestones/M6-submission.md) | Planned (Dec 10–15) |
 
 ## Conventions used in these docs

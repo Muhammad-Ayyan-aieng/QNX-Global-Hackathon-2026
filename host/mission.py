@@ -137,6 +137,13 @@ class Mission:
         self.emit("plan", {"summary": plan.summary, "moves": [m.as_dict() for m in plan.moves],
                            "meta": plan.meta, "replan": False})
 
+        # Planning can take a long time (a local model on a busy CPU: over a minute).
+        # The robot may have stopped meanwhile, ending the session: check again.
+        if not self.ensure_ready():
+            stats["result"] = "not ready after planning"
+            self.emit("done", stats)
+            return stats
+
         queue = list(plan.moves)
         while queue and not self.cancel.is_set():
             move = queue.pop(0)
