@@ -75,9 +75,9 @@ Interlock RT is **six small QNX 8.0 processes**, each in its own protected addre
 
 Every process is a single `MsgReceive()` loop: no threads, no locks, no shared memory. When a process dies, the kernel destroys its channel, so the next pulse to it fails. That *is* the liveness check.
 
-We built everything with `qcc` from QNX SDP 8.0 and ran it on QNX 8.0 in **QEMU with KVM**, inside WSL2 on an ordinary Windows laptop, with no target hardware. The host side is Python: planners (scripted, adversarial, and an LLM planner via Claude or a local Ollama model that is deliberately *not* told the limits), a mission runner, and Studio. All of it is treated as untrusted.
+We built everything with `qcc` from QNX SDP 8.0 and ran it on QNX 8.0 in **QEMU with KVM**, inside WSL2 on an ordinary Windows laptop, with no target hardware. The host side is Python: planners (scripted, adversarial, and real LLM planners, a **local model via Ollama** and optionally Claude, which are deliberately *not* told the limits), a mission runner, and Studio. All of it is treated as untrusted.
 
-**Results on QNX:** 13/13 rule scenarios, 18/18 fail-safe checks, and while planners (including random adversarial ones) drove the robot, **every one of 1,222 telemetry frames showed it on an approved path**: never in the operator zone, never outside the workspace.
+**Results on QNX:** 13/13 rule scenarios and 18/18 fail-safe checks. With a **live local AI** (`qwen2.5:3b` on the laptop's CPU) planning the pick → inspect → pack task, the model made mistakes nobody scripted. Once it invented a "packing" spot **inside the operator zone**, and in another run it asked for move durations of **11.5 days**. Interlock rejected every one, and **in every telemetry frame (up to 9,714 per run) the robot stayed on an approved path**: never in the operator zone, never outside the workspace.
 
 ## Challenges we ran into
 
@@ -87,7 +87,8 @@ $$\text{excess}_i = \big(s_i - \hat{s}(t_i)\big) - \min_j\big(s_j - \hat{s}(t_j)
 
   On-time messages now show under 1 ms of lateness, while a message 300 ms late is still rejected.
 - **Getting QNX 8.0 running with no hardware**: WSL2, QEMU bridge networking, SSH-key system images and a flaky local DNS. We documented every step as a reproducible guide.
-- **Bugs in our own host code** (a stale-telemetry race, sequence numbers restarting per session). Each time, Interlock behaved correctly: it rejected the replayed sequence and kept the robot on approved paths. That was the best possible confirmation of the design.
+- **Bugs in our own host code** (a stale-telemetry race, sequence numbers restarting per session, an encoder that crashed on an AI-proposed value too large for the wire format). Each time, Interlock behaved correctly: it rejected the replayed sequence and kept the robot on approved paths. That was the best possible confirmation of the design.
+- **A starved virtual machine.** When another job used all 14 CPU threads, the QNX VM's 1 ms control loop stretched to seconds. Interlock's dead-man design stopped the robot every time the *enable* signal was late, and it never left an approved path. Failing safe is the right answer when timing can't be guaranteed.
 
 ## What we learned
 

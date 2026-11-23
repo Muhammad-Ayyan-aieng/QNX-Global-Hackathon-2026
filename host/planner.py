@@ -272,30 +272,59 @@ class OllamaPlanner:
     library only.
     """
     name = "ollama"
-    HOST = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")
     MODEL = os.environ.get("INTERLOCK_OLLAMA_MODEL", "qwen2.5:3b")
 
-    def __init__(self, model: str = MODEL, host: str = HOST, temperature: float = 0.4,
+    @staticmethod
+    def candidate_hosts() -> list:
+        """Where to look for Ollama: an explicit OLLAMA_HOST_URL, this machine,
+        and - inside WSL - the Windows host (reached via host/ollama_bridge.py)."""
+        hosts = []
+        if os.environ.get("OLLAMA_HOST_URL"):
+            hosts.append(os.environ["OLLAMA_HOST_URL"])
+        hosts.append("http://127.0.0.1:11434")
+        try:   # WSL: the default gateway is the Windows side of the virtual switch
+            with open("/proc/net/route") as fh:
+                for line in fh.readlines()[1:]:
+                    f = line.split()
+                    if f[1] == "00000000":   # default route
+                        gw = ".".join(str(int(f[2][i:i + 2], 16)) for i in (6, 4, 2, 0))
+                        hosts.append(f"http://{gw}:11434")
+                        break
+        except OSError:
+            pass
+        return hosts
+
+    @classmethod
+    def find_host(cls) -> tuple:
+        """(base_url or None, tags dict or None) - first reachable Ollama server."""
+        import urllib.request
+        for base in cls.candidate_hosts():
+            try:
+                with urllib.request.urlopen(base.rstrip("/") + "/api/tags", timeout=2) as r:
+                    return base.rstrip("/"), json.load(r)
+            except Exception:
+                continue
+        return None, None
+
+    def __init__(self, model: str = MODEL, host: Optional[str] = None, temperature: float = 0.4,
                  timeout: float = 300.0):
         self.model = model
-        self.host = host.rstrip("/")
+        self.host = (host or self.find_host()[0] or "http://127.0.0.1:11434").rstrip("/")
         self.temperature = temperature
         self.timeout = timeout
         self.messages = []
 
     @classmethod
     def available(cls) -> tuple:
-        """(ok, reason) - whether the Ollama server is up and has the model."""
-        import urllib.request
-        try:
-            with urllib.request.urlopen(cls.HOST + "/api/tags", timeout=2) as r:
-                tags = json.load(r)
-        except Exception:
-            return False, f"Ollama not running at {cls.HOST} (start: ~/ollama/bin/ollama serve)"
+        """(ok, reason) - whether an Ollama server is reachable and has the model."""
+        base, tags = cls.find_host()
+        if base is None:
+            return False, ("Ollama not reachable (on Windows: run `python host\\ollama_bridge.py` "
+                           "so WSL can reach it)")
         names = {m.get("name") for m in tags.get("models", [])}
         if cls.MODEL not in names:
-            return False, f"model {cls.MODEL} not pulled (run: ~/ollama/bin/ollama pull {cls.MODEL})"
-        return True, f"local model {cls.MODEL} via Ollama"
+            return False, f"model {cls.MODEL} not found at {base} (run: ollama pull {cls.MODEL})"
+        return True, f"local model {cls.MODEL} via Ollama at {base}"
 
     def _ask(self, user_text: str) -> Plan:
         import time

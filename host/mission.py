@@ -12,7 +12,7 @@ import time
 from typing import Callable, Optional
 
 from interlock_proto import Heartbeat, Session, TelemetryClient
-from planner import Move, Plan, Rejection
+from planner import Move, Plan, Rejection  # noqa: F401  (Move used in wire_encodable)
 
 # Verdicts after which the mission stops instead of re-planning: the system is
 # in (or entering) its safe state, and only a human-requested RESET continues.
@@ -21,6 +21,39 @@ STOP_VERDICTS = {"REJECT_SAFE_STATE", "REJECT_UNAVAILABLE"}
 
 def _dist(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+
+FLOAT32_MAX = 3.4028234663852886e38
+UINT32_MAX = 0xFFFFFFFF
+
+
+def wire_encodable(move: Move):
+    """Make a proposal representable on the wire WITHOUT judging it.
+
+    An AI can propose values the protocol cannot carry (a negative or huge
+    duration, a coordinate beyond float32). Rather than crash or silently
+    "fix" the proposal on the host, map each such value to the nearest
+    representable one that is still invalid - duration to 0 or UINT32_MAX,
+    coordinate to +/-infinity - and let Interlock on QNX reject it
+    (REJECT_DURATION / REJECT_MALFORMED). Judging stays on QNX.
+    Returns (target, duration_ms, note-or-empty)."""
+    notes = []
+    d = move.duration_ms
+    if not isinstance(d, int) or d < 0 or d > UINT32_MAX:
+        enc = 0 if (not isinstance(d, int) or d < 0) else UINT32_MAX
+        notes.append(f"duration {d} not representable, sent as {enc}")
+        d = enc
+    target = []
+    for v in move.target:
+        if isinstance(v, float) and math.isnan(v):
+            target.append(v)                      # NaN is representable: QNX rejects it
+        elif abs(v) > FLOAT32_MAX:
+            enc = math.copysign(math.inf, v)
+            notes.append(f"coordinate {v} beyond float32, sent as {enc}")
+            target.append(enc)
+        else:
+            target.append(v)
+    return tuple(target), d, "; ".join(notes)
 
 
 class Mission:
@@ -99,13 +132,16 @@ class Mission:
         while queue and not self.cancel.is_set():
             move = queue.pop(0)
             start = self._position()
+            wire_target, wire_ms, adjusted = wire_encodable(move)
             t_sent = time.monotonic()
-            r = self.session.move(*move.target, move.duration_ms)
+            r = self.session.move(*wire_target, wire_ms)
             stats["proposed"] += 1
             decision = {"move": move.as_dict(), "from": [round(v, 4) for v in start],
                         "verdict": r.verdict if r else "TIMEOUT",
                         "measured": r.measured if r else 0.0, "limit": r.limit if r else 0.0,
                         "validate_ns": r.validate_ns if r else 0, "mode": r.mode if r else "?"}
+            if adjusted:
+                decision["encoding_note"] = adjusted
             self.emit("decision", decision)
 
             if r is not None and r.verdict == "ACCEPT":

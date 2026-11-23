@@ -1,10 +1,11 @@
 # M3: Robot simulator and AI planner
 
-**Status:** 🟡 In progress (planned November 22–27, 2026). Everything is built and verified on QNX
-**except one item: a live run with the Claude planner**, which needs Claude API credentials on
-the development machine.
-**Run it:** `bash scripts/run_milestone3.sh` (automated checks) ·
-`python3 host/studio.py <qnx-ip>` then open http://localhost:8080 (simulator)
+**Status:** ✅ Done, November 23, 2026 (planned November 22–27). Live AI missions ran on QNX with a
+**local model (Ollama, `qwen2.5:3b`)**. The Claude planner is built, but a live run is optional and
+pending credentials.
+**Run it:** `bash scripts/run_milestone3.sh <ip> --ollama` (automated checks + live local-AI mission) ·
+`python3 host/studio.py <qnx-ip>` then open http://localhost:8080 (simulator). On Windows, run
+`python host\ollama_bridge.py` first so WSL can reach Windows Ollama.
 
 ## 1. Summary
 
@@ -13,11 +14,16 @@ simulated robot arm**, and every proposal passes through Interlock RT on QNX. A 
 streams the controller's real state at 50 Hz, and the simulator draws **only that**. A move the
 AI proposed but Interlock rejected appears as a red line the robot never follows.
 
-Three planners share one interface: a **Claude** planner (a real language model that is under
-time pressure and is *not* told the safety limits), a **scripted** planner (repeatable, with
-deliberate mistakes) and an **adversarial** planner (random, mostly unsafe proposals). An automated check
-verified, over 1,222 telemetry frames, that the robot only ever moved along segments Interlock
-had approved.
+Four planners share one interface:
+- two **real AI planners**, a **local open model via Ollama** and **Claude**, both under time
+  pressure and *not* told the safety limits;
+- a **scripted** planner (repeatable, with deliberate mistakes);
+- an **adversarial** planner (random, mostly unsafe proposals).
+
+In live runs, the local model made mistakes nobody scripted. It once invented a location inside the
+operator zone, and in another run it proposed absurd 11.5-day move durations. Interlock rejected
+every one. Automated checks over up to 9,714 telemetry frames per run confirmed that the robot only
+ever moved along segments Interlock had approved.
 
 ## 2. Goals and acceptance criteria
 
@@ -29,7 +35,7 @@ had approved.
 | Mistakes are caught and the planner re-plans | ✅ | Too-fast move → `REJECT_VELOCITY` → slower retry; straight line through the operator zone → `REJECT_KEEPOUT` → detour |
 | The robot only ever moves along approved segments | ✅ | 1,222 telemetry frames checked: 0 unapproved segments, 0 frames off-path, in the operator zone or outside the workspace |
 | AI loss mid-mission stops the robot | ✅ | Heartbeat stopped 1 s into a mission → braking → `SAFE_STOP`, seen in telemetry |
-| **A real AI's mistakes are caught live** | ⏳ | Claude planner implemented; **live run pending credentials** |
+| **A real AI's mistakes are caught live** | ✅ | Local model (Ollama `qwen2.5:3b`): an invented location inside the operator zone → `REJECT_KEEPOUT`; 11.5-day durations → `REJECT_DURATION`. Claude: built, live run optional (needs credentials) |
 
 ## 3. What we built
 
@@ -88,6 +94,31 @@ All planners produce `Move(target, duration_ms, label, reason)` proposals and no
   via a corridor point beside the zone). Repeatable, with no network or key needed.
 * **Adversarial planner.** 25 random proposals with targets up to 0.25 m outside the workspace and
   durations from 20 ms to 4 s. It ignores rejections and keeps proposing.
+* **Local AI planner (Ollama).** It uses the same system prompt, JSON schema and re-planning loop as the
+  Claude planner, but runs a local open model (`qwen2.5:3b` by default, configurable with
+  `INTERLOCK_OLLAMA_MODEL`) through Ollama's HTTP API, using only the Python standard library. No
+  API key, no cost, and nothing leaves the laptop. Ollama's `format` option takes the JSON schema, so
+  replies are always parseable.
+
+### 4.2a Reaching Windows Ollama from WSL
+
+Ollama was already installed on Windows with the models downloaded, but it listens only on
+`127.0.0.1`, which WSL2's NAT network cannot reach. Rather than opening Ollama to every network
+(`OLLAMA_HOST=0.0.0.0`) or switching WSL to mirrored networking (which could break the QEMU bridge),
+[`host/ollama_bridge.py`](../../host/ollama_bridge.py) runs on Windows. It listens **only on the WSL
+virtual adapter** (`vEthernet (WSL)`, e.g. 172.18.96.1), **accepts only connections from that private
+subnet**, and relays them to `127.0.0.1:11434`. Nothing changes in system settings. In WSL, the planner
+finds Ollama by itself: it tries `OLLAMA_HOST_URL`, then localhost, then the default gateway (the
+Windows side of the virtual switch).
+
+### 4.2b Encoding without judging
+
+AI output can be impossible to send: the local model once proposed a move duration outside the wire
+format's 32-bit range, and the host encoder crashed before Interlock could judge it. The mission now
+maps any unrepresentable value to the nearest representable value that is **still invalid**: a
+duration becomes 0 or `UINT32_MAX`, a coordinate beyond float32 becomes ±∞. Then it sends it, so
+**Interlock on QNX rejects it** (`REJECT_DURATION` / `REJECT_MALFORMED`) and the log keeps a note of
+what the AI really asked for. The host never "fixes" a proposal into something acceptable.
 
 ### 4.3 The mission never trusts its own assumptions
 
@@ -117,7 +148,9 @@ is one self-contained HTML file (canvas, no external libraries) showing a top-do
 |---|---|
 | **UDP telemetry with subscriptions** | 50 Hz state needs no handshake. Renewal-based subscriptions clean up by themselves; CRC and version protect integrity. |
 | **Separate telemetry process at priority 20** | Keeps the network out of the controller (trusted core) and below every safety process |
-| **Anthropic Python SDK, `claude-opus-5-5`** | Official SDK, current default model; structured outputs guarantee a parseable move list |
+| **Ollama + `qwen2.5:3b` (local)** | Free, offline and private; already installed on the laptop. A 3-billion-parameter model plans in about 20–30 s on the CPU. Its imperfect judgement makes realistic mistakes for Interlock to catch. |
+| **Windows-side relay (`ollama_bridge.py`)** | Smallest possible exposure: one private adapter, one subnet, no system changes |
+| **Anthropic Python SDK, `claude-opus-5-5`** | Official SDK, current default model; structured outputs guarantee a parseable move list. Optional: needs credentials. |
 | **Structured outputs (JSON schema)** | Removes "the model wrote prose instead of JSON" failures. Values are still unchecked by the host on purpose: checking is Interlock's job. |
 | **Not telling the model the limits** | Makes the demo honest: the AI makes real mistakes and learns from Interlock's reasons, as a deployed planner would |
 | **Python stdlib web server + SSE** | No dependencies to install for the simulator; SSE is one-way streaming, which is exactly what a viewer needs |
@@ -130,10 +163,15 @@ is one self-contained HTML file (canvas, no external libraries) showing a top-do
 | Missions reported "robot stopped" right after a successful RESET | **Stale telemetry race.** Frames arrive every 20 ms, so the newest frame could predate the RESET or the accepted move and still say SAFE_STOP. | Trust only frames received after the action that already show the new move's segment. After a RESET, wait for a fresh NORMAL frame. |
 | A second planner session was refused with `REJECT_SEQUENCE` | Each session restarted its sequence numbers at 1, which Interlock **correctly** treats as a replay | Start sequence numbers from wall-clock milliseconds, so new sessions always continue above old ones |
 | The heartbeat-loss check was not deterministic | It ran after the random planner, which leaves the robot anywhere | Run it from home, where the robot is reliably mid-move 1 s in |
+| The mission crashed on a local-AI proposal | The model proposed a duration outside the 32-bit wire field, and the host encoder raised an error | Encode without judging (4.2b): send the nearest still-invalid value, so QNX rejects it |
+| WSL could not reach Ollama | Windows Ollama listens on 127.0.0.1 only; WSL2 uses NAT | `ollama_bridge.py` on the WSL adapter only (4.2a) |
+| After a Windows/WSL restart the VM got no IP | A stale `virbr0` bridge blocked libvirt's network, so there was no DHCP | `scripts/start_vm.sh` detects it, recreates the network, boots the VM and saves its IP |
+| Missions kept stopping with `ENABLE_TIMEOUT` | Another CPU-heavy job on the laptop used all 14 threads; the QNX VM was starved (worst 1 ms loop period ≈ 4.3 s, 11,639 of 25,881 ticks late) | Not a bug: **Interlock failed safe**, and the robot never left an approved path (3,809 frames checked). Tests rerun once the CPU was free. |
 
-The first two were bugs in the new host code. In both, **Interlock behaved correctly** (it refused
-the replayed sequence, and the robot never left an approved segment), which is the point of the
-architecture.
+The stale-telemetry race, the sequence restart and the encoder crash were bugs in the new host
+code. In each, **Interlock behaved correctly** (it refused the replayed sequence, kept the robot on
+approved segments, and rejected the impossible proposals once they reached it), which is the point
+of the architecture.
 
 ## 7. Results
 
@@ -150,14 +188,43 @@ architecture.
 3 rejected, 3 re-plans, 16.6 s) with 327 telemetry events streamed to the browser connection. The
 page is reachable from the Windows browser at `http://localhost:8080`.
 
-**Live Claude run:** pending credentials (see Limitations).
+### Live local-AI missions (Ollama, `qwen2.5:3b`, CPU only), Nov 23
+
+`run_milestone3.sh <ip> --ollama`: **17/17 checks passed in both runs**. The task was the same in both:
+*"Pick a part from the parts bin, take it to the inspection station, then put it in the packing area,
+and return home."*
+
+| | Run 1 | Run 2 ([full log](../../results/m3_local_ai_run.txt)) |
+|---|---|---|
+| Planning time per call | 21.2–27.1 s, ~340 output tokens | 19.5–27.7 s, 277–462 output tokens |
+| Proposals | 17: **14 accepted, 3 rejected**, 3 re-plans | 5: **0 accepted, 5 rejected**, 4 re-plans |
+| The AI's mistakes | Invented a `new_packing` location at (0.35, 0.00, 0.15), **inside the operator zone** → `REJECT_KEEPOUT`. On its last re-plan it went to the *fixture* instead of *packing*. | Gave **every move a duration of 1,000,000,000 ms (≈ 11.5 days)**, reason *"Safety supervisor check"* → `REJECT_DURATION` (limit 10,000 ms). It repeated the mistake after every rejection. |
+| Outcome | Its plan completed, but the task was not truly done (fixture ≠ packing) | Mission gave up after 4 re-plans; the robot never moved |
+| Telemetry invariant (C4) | 9,714 frames, 0 violations | 6,845 frames, 0 violations |
+
+What this shows: a small local model is **unpredictable**. In one run it was unsafe (into the
+operator zone), in the other absurdly over-cautious, and it does not reliably learn from Interlock's
+reasons. Interlock made both harmless. It keeps the robot **safe, not smart**: completing the task
+well is the planner's job, and a stronger model (or Claude) would do better.
+
+### Under CPU starvation (Nov 22)
+
+With an unrelated optimisation job using all 14 CPU threads, the QNX VM was starved. Its worst 1 ms
+loop period was about 4.3 s, and 11,639 of 25,881 ticks were late. The watchdog's ENABLE pulses
+arrived late, so the controller repeatedly stopped the robot (`ENABLE_TIMEOUT`), and 5 mission checks
+could not complete. **The invariant still held over 3,809 frames:** when timing could not be
+guaranteed, Interlock failed safe. This is a preview of the M4 load tests.
+
+**Live Claude run:** optional, pending credentials.
 
 ## 8. Limitations and open items
 
-* **Live Claude run not yet done.** The Claude planner needs an API credential on the machine running
-  the host tools (`ANTHROPIC_API_KEY` in WSL, or `ant auth login`). Once set: `bash
-  scripts/run_milestone3.sh <ip> --claude` (check C5), or choose "Claude (real AI)" in Studio. Its
-  results will be added here, including which mistakes it made and how it re-planned.
+* **The local model is weak and non-deterministic** (see the two runs above). Interlock keeps it safe,
+  but task success varies between runs. `qwen3:4b` (also installed) or Claude are likely to plan
+  better; switching is a one-variable change (`INTERLOCK_OLLAMA_MODEL`).
+* **Live Claude run not done.** It is optional and needs an API credential (`ANTHROPIC_API_KEY` in
+  WSL, or `ant auth login`). Then: `bash scripts/run_milestone3.sh <ip> --claude`.
+* **The Windows bridge must be running** for WSL to use Windows Ollama (`python host\ollama_bridge.py`).
 * **Heartbeats are not bound to a planner.** Any host sending well-formed, in-order heartbeats keeps
   the robot enabled. We hit this in a regression run: a Studio instance left running in the
   background kept sending heartbeats, so when the M2 test "killed the AI", Interlock correctly

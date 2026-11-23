@@ -280,7 +280,8 @@ function onEvent(ev) {
       const why = (REASON[ev.verdict] || (() => ev.verdict))(ev.measured, ev.limit);
       ghosts.push({ from: ev.from, to: m.target, ok, t: performance.now(), short: ev.verdict.replace("REJECT_", "") });
       log(`<span class="pill ${ok ? "ok" : "bad"}">${ok ? "ACCEPT" : "REJECT"}</span><b>${esc(m.label)}</b> → (${fmt(m.target)}) in ${m.duration_ms} ms<br>` +
-          `<span class="meta">${esc(why)} · checked on QNX in ${ev.validate_ns} ns${m.reason ? " · AI: “" + esc(m.reason) + "”" : ""}</span>`);
+          `<span class="meta">${esc(why)} · checked on QNX in ${ev.validate_ns} ns${m.reason ? " · AI: “" + esc(m.reason) + "”" : ""}` +
+          `${ev.encoding_note ? " · note: " + esc(ev.encoding_note) : ""}</span>`);
       break;
     }
     case "arrival": if (ev.outcome !== "arrived") log(`<span class="pill warn">STOPPED</span>robot ${esc(ev.outcome)} at (${fmt(ev.position)})`); break;

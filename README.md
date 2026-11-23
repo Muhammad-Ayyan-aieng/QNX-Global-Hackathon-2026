@@ -13,12 +13,12 @@ behaving.
 
 QNX Global Hackathon 2026 entry, **Robotics & Medical** category.
 
-> **Status: Milestone 2 complete, Milestone 3 in progress.** Six QNX processes (watchdog, controller,
-> validator, gateway, telemetry, resource manager) run on QNX 8.0 (x86_64, QEMU/KVM). AI planners
-> drive a simulated arm through Interlock, shown live in the browser (Interlock Studio). Results on
-> the target: 13/13 rule scenarios, 18/18 fail-safe checks, 15/15 planner-mission checks (robot on
-> approved segments in all 1,222 telemetry frames). Host unit tests: 65/65. A live run with the
-> Claude planner is pending API credentials.
+> **Status: Milestones 0–3 complete.** Six QNX processes (watchdog, controller, validator, gateway,
+> telemetry, resource manager) run on QNX 8.0 (x86_64, QEMU/KVM). AI planners, including a **live
+> local AI model** (Ollama `qwen2.5:3b`), drive a simulated arm through Interlock, shown live in the
+> browser (Interlock Studio). Results on the target: 13/13 rule scenarios, 18/18 fail-safe checks,
+> 17/17 planner-mission checks with the local AI (robot on approved segments in every telemetry frame,
+> up to 9,714 per run). Host unit tests: 65/65.
 
 ### What it does on QNX 8.0 (measured)
 
@@ -50,6 +50,7 @@ Interlock RT status
 | Validator process killed mid-move | Robot brakes; every command fails closed (`REJECT_UNAVAILABLE`) |
 | Power-up | Starts in SAFE_STOP; needs a live AI heartbeat and an explicit RESET |
 | Planner missions (pick → inspect → pack) | Too-fast and through-the-zone moves rejected; the planner re-plans (slower, detour); in 1,222 telemetry frames the robot was never off an approved segment |
+| A live local AI (Ollama, CPU) plans the mission | Its own unscripted mistakes were rejected: an invented location **inside the operator zone** (`REJECT_KEEPOUT`) and 11.5-day move durations (`REJECT_DURATION`). 0 invariant violations in 9,714 and 6,845 frames. |
 
 Timings are observed in QEMU nested inside WSL2, not hard real-time guarantees. We measured
 that environment's own jitter (worst 1 ms loop period 5.67 ms; guest clock 7–9 % off the host)
@@ -126,12 +127,18 @@ bash scripts/deploy.sh <qnx-ip>
 # 4. demos (each does a fresh deploy first)
 bash scripts/run_milestone1.sh <qnx-ip>  # 13 rule scenarios
 bash scripts/run_milestone2.sh <qnx-ip>  # fail-safe scenarios + logs + cat /dev/interlock
-bash scripts/run_milestone3.sh <qnx-ip>  # planner missions + telemetry invariant (add --claude for a live AI run)
+bash scripts/run_milestone3.sh <qnx-ip> --ollama   # planner missions + live local AI + telemetry invariant
 
 # 5. Interlock Studio: simulator and control panel in the browser
-python3 -m venv ~/interlock-venv && ~/interlock-venv/bin/pip install -r host/requirements.txt  # Claude mode only
 ~/interlock-venv/bin/python host/studio.py <qnx-ip>      # then open http://localhost:8080
-#   Claude planner needs credentials: export ANTHROPIC_API_KEY=... (or `ant auth login`)
+
+# local AI planner: Ollama on Windows (ollama pull qwen2.5:3b), then in a Windows terminal:
+#   python host\ollama_bridge.py        (lets WSL reach it; listens only on the WSL adapter)
+# optional Claude planner: pip install -r host/requirements.txt in ~/interlock-venv,
+#   then export ANTHROPIC_API_KEY=... (or `ant auth login`)
+
+# after a Windows/WSL restart: start the QNX VM again (fixes the VM network if needed)
+bash scripts/start_vm.sh
 
 # inspect the target any time
 bash scripts/qnx_status.sh <qnx-ip>      # processes, registered names, logs

@@ -33,7 +33,7 @@ which technologies we used, and why we chose them.
 | M0 | [Environment and toolchain](milestones/M0-environment.md) | ✅ Done (Nov 21) |
 | M1 | [Safety core on QNX 8.0](milestones/M1-safety-core.md) | ✅ Done (Nov 21) |
 | M2 | [Fail-safe runtime](milestones/M2-fail-safe-runtime.md) | ✅ Done (Nov 21) |
-| M3 | [Robot simulator and AI planner](milestones/M3-simulator-and-planner.md) | 🟡 In progress (Nov 22–27): live Claude run pending |
+| M3 | [Robot simulator and AI planner](milestones/M3-simulator-and-planner.md) | ✅ Done (Nov 23) |
 | M4 | [Fault injection and real-time evidence](milestones/M4-fault-injection-and-evidence.md) | Planned (Nov 28 – Dec 3) |
 | M5 | [Dashboard and product polish](milestones/M5-dashboard.md) | Planned (Dec 4–9) |
 | M6 | [Submission](milestones/M6-submission.md) | Planned (Dec 10–15) |

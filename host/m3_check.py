@@ -75,7 +75,12 @@ def main() -> int:
         if kind == "decision":
             m = data["move"]
             print(f"    {m['label']:<11} -> {str(m['target']):<24} {m['duration_ms']:>5} ms : "
-                  f"{data['verdict']:<17} ({data['measured']:.3f} / {data['limit']:.3f})")
+                  f"{data['verdict']:<17} ({data['measured']:.3f} / {data['limit']:.3f})"
+                  + (f"  [{data['encoding_note']}]" if data.get("encoding_note") else ""))
+        elif kind == "plan" and not data["replan"] and data.get("meta", {}).get("model"):
+            for i, mv in enumerate(data["moves"], 1):
+                print(f"      AI move {i}: {mv['label']} -> {mv['target']} in {mv['duration_ms']} ms"
+                      f"  (\"{mv['reason'][:70]}\")")
         elif kind == "plan" and data["replan"]:
             print(f"    re-plan: {data['summary']}")
         elif kind in ("error", "reset"):

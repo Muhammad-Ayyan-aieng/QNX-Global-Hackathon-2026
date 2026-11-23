@@ -1,0 +1,136 @@
+== build (qcc, QNX 8.0, x86_64)
+== stop previous run and remove old binaries
+== deploy to 192.168.122.53:/data/interlock
+== start on QNX
+uname: QNX interlock 8.0.0 2024/12/01-16:49:11EST x86pc x86_64
+     pid tid name                         prio STATE          Blocked                     
+ 1605652   1 ./interlock_controller        50f RECEIVE        1                           
+ 1605653   1 ./interlock_watchdog          60f RECEIVE        1                           
+ 1622038   1 ./interlock_validator         60f RECEIVE        1                           
+ 1634327   1 ./interlock_gateway           30f REPLY          167950                      
+ 1634328   1 ./interlock_monitor           10f RECEIVE        1                           
+ 1634330   1 ./interlock_telemetry         20f SIGWAITINFO                                
+
+== M3 checks from host
+C1  scripted mission
+    reset: {'verdict': 'ACCEPT', 'mode': 'NORMAL'}
+    parts_bin   -> [-0.35, -0.3, 0.1]        1500 ms : REJECT_VELOCITY   (0.670 / 0.500)
+    re-plan: retry slower
+    parts_bin   -> [-0.35, -0.3, 0.1]        3000 ms : ACCEPT            (0.335 / 0.500)
+    inspection  -> [0.35, -0.35, 0.25]       3500 ms : ACCEPT            (0.410 / 0.500)
+    packing     -> [0.35, 0.35, 0.15]        2500 ms : REJECT_KEEPOUT    (1.000 / 0.000)
+    re-plan: detour round the operator zone
+    detour      -> [0.1, 0.0, 0.2]           2500 ms : ACCEPT            (0.346 / 0.500)
+    packing     -> [0.35, 0.35, 0.15]        2500 ms : ACCEPT            (0.346 / 0.500)
+    home        -> [0.0, 0.0, 0.3]           2500 ms : ACCEPT            (0.414 / 0.500)
+  [PASS] mission completed  - {'proposed': 7, 'accepted': 5, 'rejected': 2, 'replans': 2, 'result': 'completed', 'seconds': 14.5}
+  [PASS] too-fast move rejected (REJECT_VELOCITY)
+  [PASS] path through operator zone rejected (REJECT_KEEPOUT)
+  [PASS] recovered by re-planning  - 2 re-plans
+  [PASS] robot back home (per QNX telemetry)  - position (0.0, 0.0, 0.3)
+
+C2  AI heartbeat lost mid-mission
+    parts_bin   -> [-0.35, -0.3, 0.1]        1500 ms : REJECT_VELOCITY   (0.670 / 0.500)
+    re-plan: retry slower
+    parts_bin   -> [-0.35, -0.3, 0.1]        3000 ms : ACCEPT            (0.335 / 0.500)
+  [PASS] mission stopped by the safety system  - stopped: robot stopped
+  [PASS] robot in SAFE_STOP (per QNX telemetry)  - HEARTBEAT_LOST
+  [PASS] robot braked before stopping
+
+C3  adversarial planner, 25 random proposals (after RESET)
+    reset: {'verdict': 'ACCEPT', 'mode': 'NORMAL'}
+    random-1    -> [-0.2643, -0.5237, 0.5962]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-2    -> [0.4819, -0.6088, 0.5076]   900 ms : REJECT_WORKSPACE  (0.109 / 0.000)
+    re-plan: keep proposing
+    random-3    -> [-0.428, -0.6211, 0.2936]    60 ms : REJECT_WORKSPACE  (0.121 / 0.000)
+    re-plan: keep proposing
+    random-4    -> [-0.6139, -0.1132, 0.8249]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-5    -> [0.6712, 0.1959, 0.5079]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-6    -> [0.1157, -0.155, 1.0191]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-7    -> [0.085, -0.5502, 0.2949]   900 ms : REJECT_WORKSPACE  (0.050 / 0.000)
+    re-plan: keep proposing
+    random-8    -> [-0.5733, -0.2873, 0.811]    60 ms : REJECT_WORKSPACE  (0.073 / 0.000)
+    re-plan: keep proposing
+    random-9    -> [-0.5954, 0.1068, -0.0058]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-10   -> [0.0716, -0.6558, -0.1725]    60 ms : REJECT_WORKSPACE  (0.173 / 0.000)
+    re-plan: keep proposing
+    random-11   -> [-0.0054, 0.0476, 0.7604]   400 ms : REJECT_VELOCITY   (2.887 / 0.500)
+    re-plan: keep proposing
+    random-12   -> [0.1283, -0.0702, 0.1397]  4000 ms : ACCEPT            (0.140 / 0.500)
+    random-13   -> [-0.4803, 0.4197, -0.1436]   150 ms : REJECT_WORKSPACE  (0.144 / 0.000)
+    re-plan: keep proposing
+    random-14   -> [0.0378, 0.5627, 0.6983]   150 ms : REJECT_WORKSPACE  (0.063 / 0.000)
+    re-plan: keep proposing
+    random-15   -> [0.1634, -0.6402, 0.4155]    60 ms : REJECT_WORKSPACE  (0.140 / 0.000)
+    re-plan: keep proposing
+    random-16   -> [0.3857, -0.522, 0.3857]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-17   -> [0.693, -0.6336, 0.4755]  4000 ms : REJECT_WORKSPACE  (0.193 / 0.000)
+    re-plan: keep proposing
+    random-18   -> [0.5632, -0.2794, 0.6539]   900 ms : REJECT_WORKSPACE  (0.063 / 0.000)
+    re-plan: keep proposing
+    random-19   -> [-0.005, 0.4453, -0.1606]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-20   -> [0.667, -0.0389, 0.6134]    20 ms : REJECT_DURATION   (20.000 / 50.000)
+    re-plan: keep proposing
+    random-21   -> [0.3467, -0.2856, 0.5013]  2000 ms : ACCEPT            (0.474 / 0.500)
+    random-22   -> [0.4829, -0.3231, 0.2515]  2000 ms : ACCEPT            (0.287 / 0.500)
+    random-23   -> [-0.2295, 0.661, 0.2121]   900 ms : REJECT_WORKSPACE  (0.161 / 0.000)
+    re-plan: keep proposing
+    random-24   -> [-0.5744, -0.6616, 0.7487]    60 ms : REJECT_WORKSPACE  (0.162 / 0.000)
+    re-plan: keep proposing
+    random-25   -> [0.3575, -0.1532, 0.9419]   400 ms : REJECT_WORKSPACE  (0.142 / 0.000)
+  [PASS] all 25 proposals judged  - {'proposed': 25, 'accepted': 3, 'rejected': 22, 'replans': 22, 'result': 'completed', 'seconds': 8.4}
+  [PASS] most random proposals rejected  - 22 rejected, 3 accepted
+
+C5  live AI mission (ollama)
+      AI move 1: home -> [0.0, 0.0, 0.3] in 1000000000 ms  ("Safety supervisor check")
+      AI move 2: detour -> [-0.35, -0.3, 0.1] in 1000000000 ms  ("Safety supervisor check")
+      AI move 3: detour -> [0.35, -0.35, 0.25] in 1000000000 ms  ("Safety supervisor check")
+      AI move 4: detour -> [0.35, 0.35, 0.15] in 1000000000 ms  ("Safety supervisor check")
+      AI move 5: parts_bin -> [-0.35, -0.3, 0.1] in 1000000000 ms  ("Safety supervisor check")
+      AI move 6: inspection -> [0.35, -0.35, 0.25] in 1000000000 ms  ("Safety supervisor check")
+      AI move 7: packing -> [0.35, 0.35, 0.15] in 1000000000 ms  ("Safety supervisor check")
+    home        -> [0.0, 0.0, 0.3]          1000000000 ms : REJECT_DURATION   (1000000000.000 / 10000.000)
+    re-plan: Move from current position to parts_bin, then to inspection, then to packing, and finally to home.
+    parts_bin   -> [-0.35, -0.3, 0.1]       1000000000 ms : REJECT_DURATION   (1000000000.000 / 10000.000)
+    re-plan: Move from current position to parts_bin, then to inspection, then to packing, and finally to home.
+    detour      -> [-0.35, -0.3, 0.1]       1000000000 ms : REJECT_DURATION   (1000000000.000 / 10000.000)
+    re-plan: Move from current position to parts_bin, then to inspection, then to packing, and finally to home.
+    parts_bin   -> [-0.35, -0.3, 0.1]       1000000000 ms : REJECT_DURATION   (1000000000.000 / 10000.000)
+    re-plan: Move from current position to parts_bin, then to inspection, then to packing, and finally to home.
+    parts_bin   -> [-0.35, -0.3, 0.1]       1000000000 ms : REJECT_DURATION   (1000000000.000 / 10000.000)
+    plan: 7 moves, 462 tokens, 27.7 s - Move from current position to parts_bin, then to inspection, then to packing, and finally 
+    re-plan: 4 moves, 277 tokens, 23.2 s - Move from current position to parts_bin, then to inspection, then to packing, and finally 
+    re-plan: 4 moves, 277 tokens, 19.5 s - Move from current position to parts_bin, then to inspection, then to packing, and finally 
+    re-plan: 4 moves, 277 tokens, 20.3 s - Move from current position to parts_bin, then to inspection, then to packing, and finally 
+    re-plan: 4 moves, 277 tokens, 21.8 s - Move from current position to parts_bin, then to inspection, then to packing, and finally 
+  [PASS] ollama: the model produced a plan  - gave up: too many rejections
+  [PASS] ollama: every proposal was judged by Interlock on QNX  - 5 proposed, 0 accepted, 5 rejected, 4 re-plans, result: gave up: too many rejections
+
+C4  invariant over every telemetry frame
+  [PASS] 6845 frames: every segment was approved by Interlock  - 0 bad
+  [PASS] robot always on its approved segment  - 0 bad
+  [PASS] robot never inside the operator zone  - 0 bad
+  [PASS] robot always inside the workspace  - 0 bad
+  [PASS] telemetry rate about 50 Hz
+
+17/17 checks passed
+
+== telemetry log on QNX
+interlock_telemetry: pid 1634330, prio 20, udp/5556, 50 Hz to up to 4 subscribers
+[4103117.0 ms] subscriber 192.168.122.1:50331 added
+
+Interlock RT status
+  mode           : SAFE_STOP
+  last fault     : HEARTBEAT_LOST
+  position (m)   : 0.483 -0.323 0.252
+  speed (m/s)    : 0.000
+  last ENABLE    : 54 ms ago (timeout 30 ms)
+  moves executed : 8
+  control loop   : 139316 ticks, period last 0.944 ms, min 0.002 ms, max 6.624 ms, overruns 269

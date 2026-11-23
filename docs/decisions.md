@@ -201,3 +201,19 @@ Clock-based starts continue above any earlier session without shared state.
 **Alternatives:** a web framework with WebSockets; a desktop GUI.
 **Why:** nothing to install, one-way streaming is all a viewer needs, works in any browser on Windows
 through WSL2's localhost forwarding, and the files are easy for judges to read.
+
+### D33. A local model through a minimal Windows relay (M3)
+**Decision:** use the Ollama install and models already on Windows, reached from WSL through
+`ollama_bridge.py`, which listens only on the WSL virtual adapter and accepts only that subnet.
+**Alternatives:** reinstall Ollama in WSL (about 3.5 GB over a mobile hotspot); set
+`OLLAMA_HOST=0.0.0.0` (exposes the models to every network); WSL mirrored networking (risks the
+QEMU bridge).
+**Why:** no download, no system setting changes, and the smallest possible exposure.
+
+### D34. Encode impossible AI output instead of rejecting it on the host (M3)
+**Decision:** values the wire format cannot carry are mapped to the nearest still-invalid value
+(duration 0 / `UINT32_MAX`, coordinate ±∞) and sent, so QNX rejects them.
+**Why:** found when the local model's duration crashed the encoder. Rejecting on the host would move
+safety judgement off QNX (against D30); silently clamping into a valid range could turn an invalid
+proposal into an accepted one. This way the AI's mistake still reaches Interlock, and the log
+records the original value.

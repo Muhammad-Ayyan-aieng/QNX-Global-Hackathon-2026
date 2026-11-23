@@ -78,11 +78,17 @@ and checks an invariant over all of them.
 | C2 | Heartbeat stopped 1 s into a mission → mission stops, telemetry shows braking then `SAFE_STOP` |
 | C3 | 25 random proposals all judged; at least 15 rejected |
 | C4 | For every frame: the segment end is a target Interlock approved; the position lies on that segment; never inside the operator zone; always inside the workspace |
-| C5 | (`--claude`) a live Claude mission completes through Interlock. **Pending credentials.** |
+| C5 | (`--ollama` / `--claude`) a live AI mission: the model plans, every proposal is judged on QNX, and C4 also covers what the model did. Done with Ollama `qwen2.5:3b` (17/17, twice); Claude optional. |
 
 **Result (Nov 21): 15/15 checks passed**, C4 over 1,222 frames with 0 violations (and 15/15
 again in the regression run, 1,220 frames). Details in
 [M3 results](milestones/M3-simulator-and-planner.md#7-results).
+
+**With a live local AI (Nov 23):** `run_milestone3.sh <ip> --ollama` gave 17/17 in two runs. The
+model's own mistakes (a location inside the operator zone; 11.5-day durations) were all rejected,
+and C4 held over 9,714 and 6,845 frames. A run while another job used all 14 CPU threads failed 5
+mission checks because the starved VM kept failing safe (`ENABLE_TIMEOUT`), while C4 still held over
+3,809 frames. Full log: [`results/m3_local_ai_run.txt`](../results/m3_local_ai_run.txt).
 
 **Regression after M3 (Nov 21):** unit 65/65, rule scenarios 13/13, fail-safe 18/18 (twice),
 planner missions 15/15. One earlier M2 run gave 17/18 because a Studio instance left running
