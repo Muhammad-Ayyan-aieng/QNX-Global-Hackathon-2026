@@ -1,106 +1,103 @@
 == heartbeat
-  heartbeat trial 1/20: detected at age 202 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 2/20: detected at age 204 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 3/20: detected at age 210 ms, brake 0.10000000055879354 ms after watchdog
-  heartbeat trial 4/20: detected at age 205 ms, brake 0.10000000055879354 ms after watchdog
-  heartbeat trial 5/20: detected at age 208 ms, brake 0.10000000055879354 ms after watchdog
-  heartbeat trial 6/20: detected at age 210 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 7/20: detected at age 206 ms, brake 0.0 ms after watchdog
-  heartbeat trial 8/20: detected at age 201 ms, brake 0.0 ms after watchdog
-  heartbeat trial 9/20: detected at age 208 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 10/20: detected at age 204 ms, brake 0.0 ms after watchdog
-  heartbeat trial 11/20: detected at age 203 ms, brake 0.0 ms after watchdog
-  heartbeat trial 12/20: detected at age 204 ms, brake 0.10000000055879354 ms after watchdog
-  heartbeat trial 13/20: detected at age 207 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 14/20: detected at age 206 ms, brake 0.10000000055879354 ms after watchdog
-  heartbeat trial 15/20: detected at age 209 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 16/20: detected at age 210 ms, brake 0.09999999962747097 ms after watchdog
-  heartbeat trial 17/20: detected at age 201 ms, brake 0.0 ms after watchdog
-  heartbeat trial 18/20: detected at age 208 ms, brake 0.0 ms after watchdog
-  heartbeat trial 19/20: detected at age 203 ms, brake 0.0 ms after watchdog
-  heartbeat trial 20/20: detected at age 203 ms, brake 0.09999999962747097 ms after watchdog
+  heartbeat trial 1/20: detected at age 208 ms, brake 0.0 ms after watchdog
+  heartbeat trial 2/20: detected at age 207 ms, brake 0.0 ms after watchdog
+  heartbeat trial 3/20: detected at age 207 ms, brake 0.0 ms after watchdog
+  heartbeat trial 4/20: detected at age 205 ms, brake 0.0 ms after watchdog
+  heartbeat trial 5/20: detected at age 209 ms, brake 0.10000000055879354 ms after watchdog
+  heartbeat trial 6/20: detected at age 209 ms, brake 0.0 ms after watchdog
+  heartbeat trial 7/20: detected at age 205 ms, brake 0.0 ms after watchdog
+  heartbeat trial 8/20: detected at age 207 ms, brake 0.0 ms after watchdog
+  heartbeat trial 9/20: detected at age 202 ms, brake 0.0 ms after watchdog
+  heartbeat trial 10/20: detected at age 208 ms, brake 0.0 ms after watchdog
+  heartbeat trial 11/20: detected at age 204 ms, brake 0.0 ms after watchdog
+  heartbeat trial 12/20: detected at age 205 ms, brake 0.0 ms after watchdog
+  heartbeat trial 13/20: detected at age 206 ms, brake 0.0 ms after watchdog
+  heartbeat trial 14/20: detected at age 204 ms, brake 0.0 ms after watchdog
+  heartbeat trial 15/20: detected at age 206 ms, brake 0.0 ms after watchdog
+  heartbeat trial 16/20: detected at age 204 ms, brake 0.0 ms after watchdog
+  heartbeat trial 17/20: detected at age 205 ms, brake 0.0 ms after watchdog
+  heartbeat trial 18/20: detected at age 202 ms, brake 0.0 ms after watchdog
+  heartbeat trial 19/20: detected at age 210 ms, brake 0.0 ms after watchdog
+  heartbeat trial 20/20: detected at age 203 ms, brake 0.0 ms after watchdog
 {
   "trials": 20,
   "failed": 0,
   "heartbeat_age_at_detection_ms": {
     "n": 20,
-    "min": 201,
+    "min": 202,
     "median": 205.5,
-    "p95": 210,
+    "p95": 209,
     "max": 210
   },
   "watchdog_to_brake_ms": {
     "n": 20,
     "min": 0.0,
-    "median": 0.1,
-    "p95": 0.1,
+    "median": 0.0,
+    "p95": 0.0,
     "max": 0.1
   },
   "timeout_ms": 200,
   "watchdog_period_ms": 10,
-  "date": "2026-11-23 04:04"
+  "date": "2026-11-23 05:14"
 }
 == validator
-  validator trial 1/10: detected 15.063000000081956 ms, braking 15.162999999709427 ms after kill
-  validator trial 2/10: detected 17.673000000417233 ms, braking 17.673000000417233 ms after kill
-  validator trial 3/10: detected 14.300999999977648 ms, braking 14.300999999977648 ms after kill
-  validator trial 4/10: detected 7.425999999977648 ms, braking 7.425999999977648 ms after kill
-  validator trial 5/10: detected 18.762000000104308 ms, braking 18.86199999973178 ms after kill
-  validator trial 6/10: detected 9.190000000409782 ms, braking 9.190000000409782 ms after kill
-  validator trial 7/10: detected 11.515000000596046 ms, braking 11.515000000596046 ms after kill
-  validator trial 8/10: detected 16.350999999791384 ms, braking 16.350999999791384 ms after kill
-  validator trial 9/10: detected 13.081000000238419 ms, braking 13.081000000238419 ms after kill
-  validator trial 10/10: detected 14.462000000290573 ms, braking 14.462000000290573 ms after kill
+  validator trial 1/10: detected 9.372000000439584 ms, braking 9.372000000439584 ms after kill
+  validator trial 2/10: detected 3.9799999995157123 ms, braking 3.9799999995157123 ms after kill
+  validator trial 3/10: detected 4.765999999828637 ms, braking 4.765999999828637 ms after kill
+  validator trial 4/10: detected 5.368999999947846 ms, braking 5.368999999947846 ms after kill
+  validator trial 5/10: detected 12.581000000238419 ms, braking 12.581000000238419 ms after kill
+  validator trial 6/10: detected 4.9979999996721745 ms, braking 4.9979999996721745 ms after kill
+  validator trial 7/10: detected 11.00800000037998 ms, braking 11.00800000037998 ms after kill
+  validator trial 8/10: detected 7.740999999456108 ms, braking 7.740999999456108 ms after kill
+  validator trial 9/10: detected 3.598999999463558 ms, braking 3.598999999463558 ms after kill
+  validator trial 10/10: detected 9.895999999716878 ms, braking 9.996000000275671 ms after kill
 {
   "trials": 10,
   "failed": 0,
   "kill_to_detection_ms": {
     "n": 10,
-    "min": 7.426,
-    "median": 14.382,
-    "p95": 18.762,
-    "max": 18.762
+    "min": 3.599,
+    "median": 6.555,
+    "p95": 12.581,
+    "max": 12.581
   },
   "kill_to_brake_ms": {
     "n": 10,
-    "min": 7.426,
-    "median": 14.382,
-    "p95": 18.862,
-    "max": 18.862
+    "min": 3.599,
+    "median": 6.555,
+    "p95": 12.581,
+    "max": 12.581
   },
   "watchdog_period_ms": 10,
-  "date": "2026-11-23 04:06"
+  "date": "2026-11-23 05:16"
 }
 == fuzz
   fuzz 0/3000: {'REJECT_MALFORMED': 1}
-  fuzz 500/3000: {'REJECT_MALFORMED': 306, 'STATUS_ACK': 19, 'REJECT_VELOCITY': 28, 'REJECT_WORKSPACE': 16, 'ACCEPT': 17, 'REJECT_DURATION': 32, 'REJECT_CRC': 52, 'HEARTBEAT_ACK': 16, 'REJECT_SAFE_STATE': 12, 'REJECT_KEEPOUT': 3}
-  fuzz 1000/3000: {'REJECT_MALFORMED': 577, 'STATUS_ACK': 40, 'REJECT_VELOCITY': 51, 'REJECT_WORKSPACE': 43, 'ACCEPT': 26, 'REJECT_DURATION': 75, 'REJECT_CRC': 124, 'HEARTBEAT_ACK': 31, 'REJECT_SAFE_STATE': 26, 'REJECT_KEEPOUT': 8}
-  fuzz 1500/3000: {'REJECT_MALFORMED': 858, 'STATUS_ACK': 58, 'REJECT_VELOCITY': 71, 'REJECT_WORKSPACE': 59, 'ACCEPT': 41, 'REJECT_DURATION': 111, 'REJECT_CRC': 193, 'HEARTBEAT_ACK': 53, 'REJECT_SAFE_STATE': 46, 'REJECT_KEEPOUT': 11}
-  fuzz 2000/3000: {'REJECT_MALFORMED': 1141, 'STATUS_ACK': 75, 'REJECT_VELOCITY': 100, 'REJECT_WORKSPACE': 78, 'ACCEPT': 61, 'REJECT_DURATION': 163, 'REJECT_CRC': 247, 'HEARTBEAT_ACK': 59, 'REJECT_SAFE_STATE': 48, 'REJECT_KEEPOUT': 20, 'REJECT_SEQUENCE': 9}
-  fuzz 2500/3000: {'REJECT_MALFORMED': 1415, 'STATUS_ACK': 92, 'REJECT_VELOCITY': 126, 'REJECT_WORKSPACE': 101, 'ACCEPT': 85, 'REJECT_DURATION': 216, 'REJECT_CRC': 304, 'HEARTBEAT_ACK': 59, 'REJECT_SAFE_STATE': 48, 'REJECT_KEEPOUT': 30, 'REJECT_SEQUENCE': 25}
+  fuzz 500/3000: {'REJECT_MALFORMED': 290, 'STATUS_ACK': 19, 'REJECT_WORKSPACE': 22, 'REJECT_DURATION': 42, 'REJECT_VELOCITY': 23, 'REJECT_CRC': 64, 'REJECT_SESSION': 22, 'ACCEPT': 6, 'REJECT_KEEPOUT': 13}
+  fuzz 1000/3000: {'REJECT_MALFORMED': 570, 'STATUS_ACK': 35, 'REJECT_WORKSPACE': 52, 'REJECT_DURATION': 82, 'REJECT_VELOCITY': 46, 'REJECT_CRC': 140, 'REJECT_SESSION': 45, 'ACCEPT': 16, 'REJECT_KEEPOUT': 15}
+  fuzz 1500/3000: {'REJECT_MALFORMED': 846, 'STATUS_ACK': 59, 'REJECT_WORKSPACE': 77, 'REJECT_DURATION': 117, 'REJECT_VELOCITY': 69, 'REJECT_CRC': 216, 'REJECT_SESSION': 74, 'ACCEPT': 25, 'REJECT_KEEPOUT': 18}
+  fuzz 2000/3000: {'REJECT_MALFORMED': 1121, 'STATUS_ACK': 70, 'REJECT_WORKSPACE': 95, 'REJECT_DURATION': 177, 'REJECT_VELOCITY': 90, 'REJECT_CRC': 282, 'REJECT_SESSION': 102, 'ACCEPT': 37, 'REJECT_KEEPOUT': 27}
+  fuzz 2500/3000: {'REJECT_MALFORMED': 1414, 'STATUS_ACK': 91, 'REJECT_WORKSPACE': 117, 'REJECT_DURATION': 228, 'REJECT_VELOCITY': 113, 'REJECT_CRC': 330, 'REJECT_SESSION': 125, 'ACCEPT': 45, 'REJECT_KEEPOUT': 38}
 {
   "messages": 3000,
   "verdicts": {
-    "REJECT_MALFORMED": 1677,
+    "REJECT_MALFORMED": 1709,
     "STATUS_ACK": 102,
-    "REJECT_VELOCITY": 159,
-    "REJECT_WORKSPACE": 117,
-    "ACCEPT": 113,
-    "REJECT_DURATION": 267,
-    "REJECT_CRC": 375,
-    "HEARTBEAT_ACK": 59,
-    "REJECT_SAFE_STATE": 48,
-    "REJECT_KEEPOUT": 40,
-    "REJECT_SEQUENCE": 42,
-    "REJECT_ACCEL": 1
+    "REJECT_WORKSPACE": 135,
+    "REJECT_DURATION": 271,
+    "REJECT_VELOCITY": 135,
+    "REJECT_CRC": 389,
+    "REJECT_SESSION": 161,
+    "ACCEPT": 54,
+    "REJECT_KEEPOUT": 44
   },
   "timeouts": 0,
   "unsafe_or_garbage_accepted": 0,
   "interlock_processes_alive": "6",
-  "telemetry_frames": 18957,
+  "telemetry_frames": 26175,
   "frames_on_unapproved_segment": 0,
   "frames_in_operator_zone": 0,
-  "date": "2026-11-23 04:13"
+  "date": "2026-11-23 05:25"
 }
 == safe
   safe moves 25/100: {'ACCEPT': 25}
@@ -114,51 +111,53 @@
   },
   "false_rejections": 0,
   "examples": [],
-  "date": "2026-11-23 04:15"
+  "date": "2026-11-23 05:27"
 }
 == coldstart
-  cold (-W: no lock, no warm-up) start 1/5: first 2.433 us, second 1.23 us
-  cold (-W: no lock, no warm-up) start 2/5: first 2.011 us, second 1.09 us
-  cold (-W: no lock, no warm-up) start 3/5: first 1.868 us, second 1.151 us
-  cold (-W: no lock, no warm-up) start 4/5: first 2.608 us, second 2.072 us
-  cold (-W: no lock, no warm-up) start 5/5: first 1.906 us, second 0.851 us
-  warm (mlockall + warm-up) start 1/5: first 1.48 us, second 0.838 us
-  warm (mlockall + warm-up) start 2/5: first 1.516 us, second 1.122 us
-  warm (mlockall + warm-up) start 3/5: first 1.528 us, second 0.895 us
-  warm (mlockall + warm-up) start 4/5: first 1.739 us, second 1.056 us
-  warm (mlockall + warm-up) start 5/5: first 1.747 us, second 1.393 us
+  cold (-W: no lock, no warm-up) start 1/5: first 1.095 us, second 0.55 us
+  cold (-W: no lock, no warm-up) start 2/5: first 0.98 us, second 0.659 us
+  cold (-W: no lock, no warm-up) start 3/5: first 1.231 us, second 0.548 us
+  cold (-W: no lock, no warm-up) start 4/5: first 1.028 us, second 0.531 us
+  cold (-W: no lock, no warm-up) start 5/5: first 1.385 us, second 0.693 us
+  warm (mlockall + warm-up) start 1/5: first 0.939 us, second 0.635 us
+  warm (mlockall + warm-up) start 2/5: first 0.807 us, second 0.626 us
+  warm (mlockall + warm-up) start 3/5: first 1.855 us, second 1.613 us
+  warm (mlockall + warm-up) start 4/5: first 1.214 us, second 0.579 us
+  warm (mlockall + warm-up) start 5/5: first 0.906 us, second 0.514 us
 {
   "cold (-W: no lock, no warm-up)": {
-    "first_decision_us": {
+    "first_command_us": {
       "n": 5,
-      "min": 1.868,
-      "median": 2.011,
-      "p95": 2.608,
-      "max": 2.608
+      "min": 0.98,
+      "median": 1.095,
+      "p95": 1.385,
+      "max": 1.385
     },
-    "second_decision_us": {
+    "second_command_us": {
       "n": 5,
-      "min": 0.851,
-      "median": 1.151,
-      "p95": 2.072,
-      "max": 2.072
-    }
+      "min": 0.531,
+      "median": 0.55,
+      "p95": 0.693,
+      "max": 0.693
+    },
+    "note": "protocol v3: measured on the first COMMAND after a fresh start (heartbeats and the opening RESET come before it)"
   },
   "warm (mlockall + warm-up)": {
-    "first_decision_us": {
+    "first_command_us": {
       "n": 5,
-      "min": 1.48,
-      "median": 1.528,
-      "p95": 1.747,
-      "max": 1.747
+      "min": 0.807,
+      "median": 0.939,
+      "p95": 1.855,
+      "max": 1.855
     },
-    "second_decision_us": {
+    "second_command_us": {
       "n": 5,
-      "min": 0.838,
-      "median": 1.056,
-      "p95": 1.393,
-      "max": 1.393
-    }
+      "min": 0.514,
+      "median": 0.626,
+      "p95": 1.613,
+      "max": 1.613
+    },
+    "note": "protocol v3: measured on the first COMMAND after a fresh start (heartbeats and the opening RESET come before it)"
   },
-  "date": "2026-11-23 04:16"
+  "date": "2026-11-23 05:28"
 }

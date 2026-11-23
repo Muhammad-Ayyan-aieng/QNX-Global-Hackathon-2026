@@ -45,11 +45,13 @@ def main() -> int:
 
     hb = Heartbeat(args.host, args.port)
     s = Session(args.host, args.port)
+    hb.bind(s)                            # protocol v3: heartbeats carry our session ID
 
     hb.start()
     time.sleep(0.3)                       # let the watchdog see fresh heartbeats
     r = s.reset()
-    print(f"reset: {r.verdict if r else 'TIMEOUT'}  mode={r.mode if r else '?'}")
+    print(f"reset: {r.verdict if r else 'TIMEOUT'}  mode={r.mode if r else '?'}  "
+          f"session {'opened' if s.session_id else 'NOT opened'}")
     if not r or r.verdict != "ACCEPT":
         print("could not leave the safe state; is everything running?")
         hb.stop()
@@ -61,16 +63,18 @@ def main() -> int:
     for i, (desc, kind, a, expected) in enumerate(SCENARIOS, 1):
         if kind == "move":
             seq = s.next_seq()
-            pkt = pack_cmd(seq, *a)
+            pkt = pack_cmd(seq, *a, session=s.session_id)
             if i == 6:
                 replay_pkt = pkt            # remembered for the replay scenario
             r = s.link.request(pkt)
         elif a[0] == "crc":
-            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, corrupt_crc=True))
+            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, corrupt_crc=True,
+                                        session=s.session_id))
         elif a[0] == "replay":
             r = s.link.request(replay_pkt)
         else:  # short
-            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, truncate=4))
+            r = s.link.request(pack_cmd(s.next_seq(), 0.0, 0.0, 0.30, 2500, truncate=4,
+                                        session=s.session_id))
 
         if r is None:
             print(f"{i:>2}  {desc:<30} {'TIMEOUT':<18}  FAIL")

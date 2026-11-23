@@ -225,8 +225,8 @@ guaranteed, Interlock failed safe. This is a preview of the M4 load tests.
 * **Live Claude run not done.** It is optional and needs an API credential (`ANTHROPIC_API_KEY` in
   WSL, or `ant auth login`). Then: `bash scripts/run_milestone3.sh <ip> --claude`.
 * **The Windows bridge must be running** for WSL to use Windows Ollama (`python host\ollama_bridge.py`).
-* **Heartbeats are not bound to a planner.** Any host sending well-formed, in-order heartbeats keeps
-  the robot enabled. We hit this in a regression run: a Studio instance left running in the
+* **Heartbeats were not bound to a planner** (fixed in M4 Part B by planner sessions, protocol v3).
+  Until then, any host sending well-formed, in-order heartbeats kept the robot enabled. We hit this in a regression run: a Studio instance left running in the
   background kept sending heartbeats, so when the M2 test "killed the AI", Interlock correctly
   accepted a RESET (a heartbeat *was* arriving) and one check failed. With Studio stopped, M2
   passed 18/18 twice. A real deployment needs heartbeats and commands bound to one authenticated

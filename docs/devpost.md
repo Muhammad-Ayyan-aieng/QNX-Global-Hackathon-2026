@@ -100,6 +100,6 @@ $$\text{excess}_i = \big(s_i - \hat{s}(t_i)\big) - \min_j\big(s_j - \hat{s}(t_j)
 
 ## What's next
 
-Fault injection at scale and timing under CPU load (inherited vs fixed server priorities), removing a cold-start latency spike, authenticated planner sessions (today any valid heartbeat keeps the robot enabled), and running on a Raspberry Pi 5.
+Cryptographically authenticated planner sessions (today's session IDs stop accidental cross-talk, not a determined attacker), a stronger AI planner, a polished dashboard, and running on a Raspberry Pi 5 for real-hardware timing.
 
 *Interlock RT is a prototype, not a certified safety system.*

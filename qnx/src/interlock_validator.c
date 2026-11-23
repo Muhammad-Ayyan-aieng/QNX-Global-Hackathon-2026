@@ -75,8 +75,23 @@ static void forward_heartbeat(uint32_t seq)
     }
 }
 
+/* A fresh, non-zero, unpredictable session ID from the QNX random service. */
+static uint32_t new_session_id(void)
+{
+    uint32_t id = 0;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) {
+        if (fread(&id, sizeof(id), 1, f) != 1) id = 0;
+        fclose(f);
+    }
+    if (id == 0) {   /* fallback: still unique per reset, not unpredictable */
+        id = (uint32_t)(ClockCycles() ^ (ClockCycles() >> 32)) | 1u;
+    }
+    return id;
+}
+
 static void build_reply(interlock_reply_wire_t *r, const interlock_decision_t *d,
-                        uint32_t ns, uint16_t mode, uint16_t fault)
+                        uint32_t ns, uint16_t mode, uint16_t fault, uint32_t session)
 {
     memset(r, 0, sizeof(*r));
     r->magic       = INTERLOCK_MAGIC;
@@ -88,6 +103,7 @@ static void build_reply(interlock_reply_wire_t *r, const interlock_decision_t *d
     r->validate_ns = ns;
     r->mode        = mode;
     r->fault       = fault;
+    r->session     = session;
     r->crc32       = interlock_crc32(r, offsetof(interlock_reply_wire_t, crc32));
 }
 
@@ -198,6 +214,7 @@ int main(int argc, char *argv[])
         const int ctrl_ok = controller_status(&st) == 0;
         if (ctrl_ok) {
             memcpy(state.position_m, st.position_m, sizeof(state.position_m));
+            state.controller_mode = st.mode;   /* SAFE_STOP ends the planner session */
         }
 
         const uint64_t now_us = interlock_now_us();
@@ -209,6 +226,7 @@ int main(int argc, char *argv[])
         const uint32_t ns = ns64 > UINT32_MAX ? UINT32_MAX : (uint32_t)ns64;
 
         /* Act on the decision. */
+        uint32_t new_session = 0;   /* revealed only in the reply that opens it */
         if (d.verdict == INTERLOCK_HEARTBEAT_ACK) {
             forward_heartbeat(d.seq);
         } else if (d.verdict == INTERLOCK_ACCEPT) {
@@ -230,6 +248,14 @@ int main(int argc, char *argv[])
                 d.verdict = (controller_call(&req, sizeof(req), &res, sizeof(res)) == 0)
                                 ? (interlock_verdict_t)res.verdict
                                 : INTERLOCK_REJECT_UNAVAILABLE;
+                /* The controller left SAFE_STOP for this planner: it now owns the robot. */
+                if (d.verdict == INTERLOCK_ACCEPT && d.opens_session) {
+                    state.session = new_session_id();
+                    state.have_session = 1;
+                    state.controller_mode = INTERLOCK_MODE_NORMAL;
+                    new_session = state.session;
+                    printf("[%9.1f ms] new planner session opened\n", interlock_uptime_ms());
+                }
             }
         }
 
@@ -245,7 +271,7 @@ int main(int argc, char *argv[])
         }
 
         interlock_reply_wire_t reply;
-        build_reply(&reply, &d, ns, mode, fault);
+        build_reply(&reply, &d, ns, mode, fault, new_session);
         MsgReply(rcvid, EOK, &reply, sizeof(reply));
 
         stats.total++;

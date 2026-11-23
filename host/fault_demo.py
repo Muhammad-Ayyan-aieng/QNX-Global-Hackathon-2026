@@ -18,6 +18,8 @@ Scenarios
       moves and RESET refused until heartbeats return
   F6  validator process killed in the middle of a move -> controller brakes,
       gateway fails closed; recovery after restart + RESET
+  F7  (protocol v3) a second program - e.g. a forgotten Studio window - cannot
+      command, reset or keep the robot alive while the planner owns it
 """
 import argparse
 import subprocess
@@ -72,10 +74,11 @@ def main() -> int:
 
     s = Session(host, args.port)
     hb = Heartbeat(host, args.port)
+    hb.bind(s)                                        # protocol v3: one planner session
 
     print("F1  safe by default (no heartbeat yet)")
     r = show("move", s.move(0.0, 0.2, 0.3, 1000))
-    check("move refused at start-up", verdict(r) == "REJECT_SAFE_STATE")
+    check("move refused at start-up (no planner session yet)", verdict(r) == "REJECT_SESSION")
     r = show("reset", s.reset())
     check("reset refused without heartbeat", verdict(r) == "REJECT_SAFE_STATE")
 
@@ -84,6 +87,7 @@ def main() -> int:
     time.sleep(0.3)
     r = show("reset", s.reset())
     check("reset accepted once healthy", verdict(r) == "ACCEPT" and r.mode == "NORMAL")
+    check("reset opened a planner session", s.session_id != 0)
 
     print("\nF3  stale command")
     r = show("move sent 300 ms ago", s.move(0.0, 0.1, 0.3, 1000, sent_us=now_us() - 300_000))
@@ -113,7 +117,7 @@ def main() -> int:
         dt = (braking[0][0] - t_last_hb) * 1000
         check("braking began within heartbeat timeout + 100 ms", dt < 300, f"{dt:.0f} ms (timeout 200 ms)")
     r = show("move while stopped", s.move(0.0, 0.0, 0.3, 2000))
-    check("move refused in safe state", verdict(r) == "REJECT_SAFE_STATE")
+    check("move refused: the safe stop ended the session", verdict(r) == "REJECT_SESSION")
     r = show("reset without heartbeat", s.reset())
     check("reset refused while AI silent", verdict(r) == "REJECT_SAFE_STATE")
     hb.start()
@@ -144,7 +148,24 @@ def main() -> int:
     r = show("reset after validator restart", s.reset())
     check("recovered after validator restart", verdict(r) == "ACCEPT" and r.mode == "NORMAL")
 
-    hb.stop()
+    print("\nF7  a stranger cannot keep the robot alive or take it over")
+    stranger = Session(host, args.port)                # e.g. a forgotten Studio window
+    stranger_hb = Heartbeat(host, args.port)
+    stranger_hb.bind(stranger)
+    r = show("stranger: move", stranger.move(0.0, 0.1, 0.3, 2000))
+    check("stranger's command refused", verdict(r) == "REJECT_SESSION")
+    r = show("stranger: reset", stranger.reset())
+    check("stranger's RESET refused while the planner owns the robot", verdict(r) == "REJECT_SESSION")
+    stranger_hb.start()
+    time.sleep(0.3)
+    check("stranger's heartbeats refused", stranger_hb.sent > 0 and stranger_hb.acked == 0,
+          f"{stranger_hb.acked}/{stranger_hb.sent} acknowledged")
+    hb.stop()                                         # the real planner goes silent...
+    f_stop = watch_modes(s, 1.0)
+    modes = [c[1] for c in f_stop]
+    check("robot stops although the stranger keeps sending heartbeats", "SAFE_STOP" in modes,
+          " -> ".join(modes))
+    stranger_hb.stop()
     passed = sum(ok for _, ok in results)
     print(f"\n{passed}/{len(results)} checks passed")
     return 0 if passed == len(results) else 1

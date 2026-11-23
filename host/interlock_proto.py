@@ -12,15 +12,15 @@ from dataclasses import dataclass
 from typing import Optional
 
 MAGIC = 0x4B434C49
-VERSION = 2
+VERSION = 3
 PORT = 5555
 TELEMETRY_PORT = 5556
 
 MSG_COMMAND, MSG_HEARTBEAT, MSG_RESET, MSG_STATUS, MSG_TELEMETRY, MSG_SUBSCRIBE = 1, 2, 3, 4, 5, 6
 
-CMD_FMT = "<IHHIQ3fII"                 # 40 bytes
-CTRL_FMT = "<IHHIQI"                   # 24 bytes
-REPLY_FMT = "<IHHIffIHHI"              # 32 bytes
+CMD_FMT = "<IHHIIQ3fII"                # 44 bytes (v3: + session)
+CTRL_FMT = "<IHHIIQI"                  # 28 bytes (v3: + session)
+REPLY_FMT = "<IHHIffIHHII"             # 36 bytes (v3: + session)
 TELEMETRY_FMT = "<IHHIQHH3ffBBH3f3fIIII"  # 84 bytes
 
 VERDICTS = [
@@ -28,7 +28,7 @@ VERDICTS = [
     "REJECT_DURATION", "REJECT_WORKSPACE", "REJECT_KEEPOUT",
     "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
     "REJECT_STALE", "REJECT_BUSY", "REJECT_SAFE_STATE",
-    "HEARTBEAT_ACK", "STATUS_ACK",
+    "HEARTBEAT_ACK", "STATUS_ACK", "REJECT_SESSION",
 ]
 MODES = {0: "NORMAL", 1: "BRAKING", 2: "SAFE_STOP", 0xFFFF: "UNKNOWN"}
 FAULTS = {0: "NONE", 1: "STARTUP", 2: "ENABLE_TIMEOUT", 3: "HEARTBEAT_LOST",
@@ -54,16 +54,17 @@ def initial_seq() -> int:
     return (time.time_ns() // 1_000_000) & 0x7FFFFFFF
 
 
-def pack_cmd(seq, x, y, z, duration_ms, sent_us=None, corrupt_crc=False, truncate=0) -> bytes:
+def pack_cmd(seq, x, y, z, duration_ms, sent_us=None, corrupt_crc=False, truncate=0,
+             session=0) -> bytes:
     sent = now_us() if sent_us is None else sent_us
-    body = struct.pack(CMD_FMT[:-1], MAGIC, VERSION, MSG_COMMAND, seq, sent, x, y, z, duration_ms)
+    body = struct.pack(CMD_FMT[:-1], MAGIC, VERSION, MSG_COMMAND, seq, session, sent, x, y, z, duration_ms)
     pkt = body + struct.pack("<I", crc32(body) ^ (1 if corrupt_crc else 0))
     return pkt[:-truncate] if truncate else pkt
 
 
-def pack_ctrl(msg_type, seq, sent_us=None) -> bytes:
+def pack_ctrl(msg_type, seq, sent_us=None, session=0) -> bytes:
     sent = now_us() if sent_us is None else sent_us
-    body = struct.pack(CTRL_FMT[:-1], MAGIC, VERSION, msg_type, seq, sent)
+    body = struct.pack(CTRL_FMT[:-1], MAGIC, VERSION, msg_type, seq, session, sent)
     return body + struct.pack("<I", crc32(body))
 
 
@@ -76,16 +77,18 @@ class Reply:
     validate_ns: int
     mode: str
     fault: str
+    session: int = 0    # non-zero only in the reply to the RESET that opened a session
 
     @staticmethod
     def parse(data: bytes) -> "Reply":
         if len(data) != struct.calcsize(REPLY_FMT):
             raise ValueError(f"bad reply length {len(data)}")
-        magic, ver, verdict, seq, measured, limit, ns, mode, fault, crc = struct.unpack(REPLY_FMT, data)
+        magic, ver, verdict, seq, measured, limit, ns, mode, fault, session, crc = struct.unpack(REPLY_FMT, data)
         if magic != MAGIC or ver != VERSION or crc != crc32(data[:-4]):
             raise ValueError("reply failed integrity check")
         name = VERDICTS[verdict] if verdict < len(VERDICTS) else f"UNKNOWN({verdict})"
-        return Reply(name, seq, measured, limit, ns, MODES.get(mode, str(mode)), FAULTS.get(fault, str(fault)))
+        return Reply(name, seq, measured, limit, ns, MODES.get(mode, str(mode)),
+                     FAULTS.get(fault, str(fault)), session)
 
 
 @dataclass
@@ -218,18 +221,28 @@ class Link:
 
 
 class Heartbeat:
-    """Sends planner heartbeats on its own socket every `period` seconds."""
+    """Sends planner heartbeats on its own socket every `period` seconds.
+
+    Protocol v3: heartbeats carry the planner's session ID. Bind the heartbeat
+    to a Session (bind()) so it always uses that session's current ID - 0 before
+    a session exists. If Interlock answers REJECT_SESSION (the session ended,
+    e.g. after a safe stop), the session ID is dropped so that pre-session
+    heartbeats (ID 0) let the next RESET succeed."""
 
     def __init__(self, host: str, port: int = PORT, period: float = 0.05):
         self.link = Link(host, port, timeout=0.5)
         self.period = period
         self.seq = initial_seq()
+        self.session: Optional["Session"] = None
         self.last_sent = 0.0
         self.last_reply: Optional[Reply] = None
         self.sent = 0       # heartbeats sent
         self.acked = 0      # heartbeats answered with HEARTBEAT_ACK
         self._run = threading.Event()
         self._thread: Optional[threading.Thread] = None
+
+    def bind(self, session: "Session"):
+        self.session = session
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -251,30 +264,58 @@ class Heartbeat:
             self.seq += 1
             self.last_sent = time.monotonic()
             self.sent += 1
-            self.last_reply = self.link.request(pack_ctrl(MSG_HEARTBEAT, self.seq))
-            if self.last_reply is not None and self.last_reply.verdict == "HEARTBEAT_ACK":
-                self.acked += 1
+            sid = self.session.session_id if self.session else 0
+            self.last_reply = self.link.request(pack_ctrl(MSG_HEARTBEAT, self.seq, session=sid))
+            if self.last_reply is not None:
+                if self.last_reply.verdict == "HEARTBEAT_ACK":
+                    self.acked += 1
+                elif self.last_reply.verdict == "REJECT_SESSION" and self.session and sid != 0:
+                    self.session.end_session(sid)   # session over: fall back to ID 0
             nxt += self.period
             time.sleep(max(0.0, nxt - time.monotonic()))
 
 
 class Session:
-    """A planner session: commands, reset and status over one link."""
+    """A planner session: commands, reset and status over one link.
+
+    Protocol v3: an accepted RESET while the robot is stopped returns a new
+    session ID; every later command, heartbeat and RESET carries it. Strangers
+    (or this planner after its session ended) get REJECT_SESSION."""
 
     def __init__(self, host: str, port: int = PORT):
         self.link = Link(host, port)
         self.status_link = Link(host, port, timeout=0.5)
         self.seq = initial_seq()
+        self.session_id = 0
+        self._lock = threading.Lock()
 
     def next_seq(self) -> int:
         self.seq += 1
         return self.seq
 
+    def end_session(self, sid: Optional[int] = None):
+        """Forget the session ID (only if it is still `sid`, when given)."""
+        with self._lock:
+            if sid is None or self.session_id == sid:
+                self.session_id = 0
+
     def move(self, x, y, z, duration_ms, **kw) -> Optional[Reply]:
-        return self.link.request(pack_cmd(self.next_seq(), x, y, z, duration_ms, **kw))
+        kw.setdefault("session", self.session_id)
+        r = self.link.request(pack_cmd(self.next_seq(), x, y, z, duration_ms, **kw))
+        if r is not None and r.verdict == "REJECT_SESSION":
+            self.end_session(kw["session"])
+        return r
 
     def reset(self) -> Optional[Reply]:
-        return self.link.request(pack_ctrl(MSG_RESET, self.next_seq()))
+        sid = self.session_id
+        r = self.link.request(pack_ctrl(MSG_RESET, self.next_seq(), session=sid))
+        if r is not None:
+            if r.verdict == "ACCEPT" and r.session:
+                with self._lock:
+                    self.session_id = r.session      # we now own the robot
+            elif r.verdict == "REJECT_SESSION":
+                self.end_session(sid)
+        return r
 
     def status(self) -> Optional[Reply]:
         return self.status_link.request(pack_ctrl(MSG_STATUS, 0))

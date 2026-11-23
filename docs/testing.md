@@ -10,7 +10,7 @@ We test at five levels. Each level answers a different question.
 | 4. Planner missions (M3) | With planners driving, does the robot only ever move along approved segments? | QNX 8.0 target + host | `bash scripts/run_milestone3.sh` |
 | 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | `python3 host/m4_load.py <ip>` · `python3 host/m4_faults.py <ip> all` |
 
-## 1. Unit tests: 65/65
+## 1. Unit tests: 79/79
 
 Files: [`test_rules.c`](../qnx/tests/test_rules.c), [`test_motion.c`](../qnx/tests/test_motion.c).
 They compile the **same** pure-C sources that run on QNX (rules, CRC, freshness, motion).
@@ -24,7 +24,7 @@ They compile the **same** pure-C sources that run on QNX (rules, CRC, freshness,
 | Motion | Ends exactly at the target; peak speed 2d/T; half time = half distance; braking time v/a and distance v²/2a; braking stays on the segment; weak brake never overshoots; busy refusal |
 | Geometry | Segment through, beside and inside a box |
 
-**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 65/65 checks passed.** (64 at the end of M2; M3 added the telemetry frame size.)
+**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 79/79 checks passed** at the end of M4 (64 after M2; M3 added the telemetry size; M4 added the warm-up self-test and 13 planner-session checks).
 
 ## 2. Rule scenarios on QNX: 13/13
 
@@ -50,7 +50,7 @@ finish, because the controller really executes it.
 **Result (Nov 21, QNX 8.0 x86_64, QEMU/KVM): 13/13**, on both the M1 and the final M2 builds.
 Validation time per decision: 35–1,545 ns on the M2 build.
 
-## 3. Fail-safe scenarios on QNX: 18/18
+## 3. Fail-safe scenarios on QNX: 23/23
 
 File: [`host/fault_demo.py`](../host/fault_demo.py). It needs a fresh deploy and SSH access (to
 kill and restart the validator).
@@ -65,6 +65,7 @@ kill and restart the validator).
 | F6 | Validator killed mid-move | Gateway fails closed, controller log shows VALIDATOR_DOWN → BRAKING → SAFE_STOP, recovery after restart |
 
 **Result (Nov 21): 18/18 checks passed** (twice, before and after adding the resource manager).
+**Since M4 (protocol v3): 23/23**, with F7 added: a second program's command, RESET and heartbeats are refused (`REJECT_SESSION`, 0 of 7 heartbeats acknowledged), and the robot stops when the real planner goes silent even though the stranger keeps sending heartbeats.
 Key numbers are in [M2 results](milestones/M2-fail-safe-runtime.md#7-results).
 
 ## 4. Planner missions on QNX: 15/15
@@ -89,6 +90,8 @@ model's own mistakes (a location inside the operator zone; 11.5-day durations) w
 and C4 held over 9,714 and 6,845 frames. A run while another job used all 14 CPU threads failed 5
 mission checks because the starved VM kept failing safe (`ENABLE_TIMEOUT`), while C4 still held over
 3,809 frames. Full log: [`results/m3_local_ai_run.txt`](../results/m3_local_ai_run.txt).
+
+**Regression after M4 / protocol v3 (Nov 23):** unit 79/79, rule scenarios 13/13, fail-safe 23/23, planner missions 15/15; all M4 experiments rerun on v3 with the same outcome.
 
 **Regression after M3 (Nov 21):** unit 65/65, rule scenarios 13/13, fail-safe 18/18 (twice),
 planner missions 15/15. One earlier M2 run gave 17/18 because a Studio instance left running

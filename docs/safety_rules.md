@@ -34,6 +34,7 @@ interpreted before it is proven well-formed and authentic.
 | 3 | CRC-32 matches | `REJECT_CRC` | all |
 | 4 | Coordinates are finite (no NaN or ∞) | `REJECT_MALFORMED` | COMMAND |
 | — | STATUS stops here → `STATUS_ACK` (read-only) | | STATUS |
+| 4a | **Planner session** (v3): the message carries the session ID that owns the robot. Without a session, only session-0 heartbeats and an opening RESET pass. A safe stop ends the session. Checked before the sequence number, so strangers cannot disturb it. | `REJECT_SESSION` | COMMAND, RESET, HEARTBEAT |
 | 5 | `seq` > last authentic `seq` (heartbeats have their own counter) | `REJECT_SEQUENCE` | COMMAND, RESET, HEARTBEAT |
 | 6 | Not late (see freshness below) | `REJECT_STALE` | COMMAND, RESET, HEARTBEAT |
 | — | HEARTBEAT stops here → `HEARTBEAT_ACK`, forwarded to the watchdog | | HEARTBEAT |
@@ -134,5 +135,5 @@ metres, and never leaves the checked path. Measured on QNX: from 0.398 m/s, stop
 |---|---|
 | Joint limits and arm kinematics (we check the tool point only) | Future work |
 | Dynamic obstacles or people detected by sensors | Future work |
-| Authentication of the sender (CRC is integrity, not security) | Future work |
+| Authentication of the sender (CRC is integrity; the v3 session ID prevents accidental cross-talk but can be copied by anyone watching the network) | Future work |
 | Sensor-data freshness (the age of what the AI *saw*, not just when it sent) | M3 |

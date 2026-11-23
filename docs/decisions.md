@@ -217,3 +217,16 @@ QEMU bridge).
 safety judgement off QNX (against D30); silently clamping into a valid range could turn an invalid
 proposal into an accepted one. This way the AI's mistake still reaches Interlock, and the log
 records the original value.
+
+### D35. Planner sessions, opened by RESET and ended by a safe stop (M4)
+**Decision:** protocol v3 adds a session ID. An accepted RESET while the robot is stopped opens a
+session; its random ID (from `/dev/urandom`) is returned once, in that reply, and must be carried by
+every later command, heartbeat and RESET. A safe stop ends it. Without a session only session-0
+heartbeats and an opening RESET pass.
+**Alternatives:** trust the source IP/port (spoofable, and NAT/WSL hides it); full cryptographic
+authentication now (needs key distribution; more than a prototype can justify).
+**Why:** found in M3 testing, where a forgotten Studio window kept the robot enabled after the real
+planner stopped. Sessions close that class of accident at almost no cost, and tying the session to
+the safe-stop cycle means ownership can only change while the robot is stopped. The check runs
+before the sequence check, so strangers cannot disturb the owner's numbering. It is not
+authentication, and we say so.

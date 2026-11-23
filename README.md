@@ -13,12 +13,13 @@ behaving.
 
 QNX Global Hackathon 2026 entry, **Robotics & Medical** category.
 
-> **Status: Milestones 0–3 complete.** Six QNX processes (watchdog, controller, validator, gateway,
+> **Status: Milestones 0–4 complete.** Six QNX processes (watchdog, controller, validator, gateway,
 > telemetry, resource manager) run on QNX 8.0 (x86_64, QEMU/KVM). AI planners, including a **live
 > local AI model** (Ollama `qwen2.5:3b`), drive a simulated arm through Interlock, shown live in the
-> browser (Interlock Studio). Results on the target: 13/13 rule scenarios, 18/18 fail-safe checks,
+> browser (Interlock Studio). Results on the target: 13/13 rule scenarios, 23/23 fail-safe checks,
 > 17/17 planner-mission checks with the local AI (robot on approved segments in every telemetry frame,
-> up to 9,714 per run). Host unit tests: 65/65.
+> up to 9,714 per run), plus repeated fault injection, fuzzing and CPU-load experiments (M4). Host
+> unit tests: 79/79. Protocol v3 binds the robot to one planner session.
 
 ### What it does on QNX 8.0 (measured)
 
@@ -49,9 +50,10 @@ Interlock RT status
 | AI goes silent mid-move | Detected in about 200 ms; braking starts in the same millisecond; stops in v/a seconds over v²/2a metres |
 | Validator process killed mid-move | Robot brakes; every command fails closed (`REJECT_UNAVAILABLE`) |
 | Power-up | Starts in SAFE_STOP; needs a live AI heartbeat and an explicit RESET |
+| A second program (e.g. a forgotten window) sends commands, RESETs, heartbeats | Refused (`REJECT_SESSION`); the robot still stops when the real planner goes silent |
 | Planner missions (pick → inspect → pack) | Too-fast and through-the-zone moves rejected; the planner re-plans (slower, detour); in 1,222 telemetry frames the robot was never off an approved segment |
 | A live local AI (Ollama, CPU) plans the mission | Its own unscripted mistakes were rejected: an invented location **inside the operator zone** (`REJECT_KEEPOUT`) and 11.5-day move durations (`REJECT_DURATION`). 0 invariant violations in 9,714 and 6,845 frames. |
-| Fault injection, repeated (M4) | AI heartbeat loss ×20: detected at 201–210 ms, braking 0.0–0.1 ms later. Validator kill ×10: braking 7–19 ms after the kill. |
+| Fault injection, repeated (M4) | AI heartbeat loss ×20: detected at 201–210 ms, braking 0.0–0.1 ms later. Validator kill ×10 (two runs): braking 3.6–18.8 ms after the kill. |
 | 3,000 fuzzed messages · 100 random safe moves | **0** unsafe or garbage messages accepted, 0 crashes · **0** false rejections |
 | CPU hog at every QNX priority | The 1 ms control loop (priority 50) kept its timing under loads up to priority 45; load above the network stack cut off the AI → safe stop ([table](docs/milestones/M4-fault-injection-and-evidence.md)) |
 
@@ -118,7 +120,7 @@ See [docs/qnx_setup.md](docs/qnx_setup.md) for the full environment setup.
 
 ```bash
 # 1. host unit tests (plain gcc, no QNX needed)
-make -C qnx test                         # 65/65
+make -C qnx test                         # 79/79
 
 # 2. build all six QNX programs
 source ~/qnx800/qnxsdp-env.sh

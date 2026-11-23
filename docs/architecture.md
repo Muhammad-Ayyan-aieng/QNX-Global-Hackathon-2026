@@ -76,6 +76,7 @@ Priorities go from "closest to safety" (highest) to "talks to the outside world"
 | Watchdog crashes or is starved | Controller: no ENABLE for 30 ms | 30 ms | Controller brakes on its own (dead-man) |
 | Controller crashes | Validator: `MsgSend` fails | Next message | Every command rejected (`REJECT_UNAVAILABLE`); with no controller, nothing drives motion |
 | Late or replayed message | Validator rules | Per message | `REJECT_STALE` / `REJECT_SEQUENCE` |
+| A second program sends commands, RESETs or heartbeats (e.g. a forgotten Studio window) | Validator: session check (protocol v3) | Per message | `REJECT_SESSION`; its heartbeats do not count, so the robot still stops when the real planner goes silent |
 | Power-up | — | — | Starts in SAFE_STOP; needs heartbeats + RESET |
 
 ### Why QNX message passing makes this simple

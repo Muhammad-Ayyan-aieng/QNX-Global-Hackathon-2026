@@ -131,6 +131,7 @@ def main():
     tel.start()
     hb = Heartbeat(args.host)
     session = Session(args.host)
+    hb.bind(session)          # protocol v3: heartbeats carry the planner session
     rows = []
     for level in args.levels.split(","):
         print(f"== load priority {level}", flush=True)

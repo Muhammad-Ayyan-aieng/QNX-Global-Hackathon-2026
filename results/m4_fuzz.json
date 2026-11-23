@@ -1,24 +1,21 @@
 {
   "messages": 3000,
   "verdicts": {
-    "REJECT_MALFORMED": 1677,
+    "REJECT_MALFORMED": 1709,
     "STATUS_ACK": 102,
-    "REJECT_VELOCITY": 159,
-    "REJECT_WORKSPACE": 117,
-    "ACCEPT": 113,
-    "REJECT_DURATION": 267,
-    "REJECT_CRC": 375,
-    "HEARTBEAT_ACK": 59,
-    "REJECT_SAFE_STATE": 48,
-    "REJECT_KEEPOUT": 40,
-    "REJECT_SEQUENCE": 42,
-    "REJECT_ACCEL": 1
+    "REJECT_WORKSPACE": 135,
+    "REJECT_DURATION": 271,
+    "REJECT_VELOCITY": 135,
+    "REJECT_CRC": 389,
+    "REJECT_SESSION": 161,
+    "ACCEPT": 54,
+    "REJECT_KEEPOUT": 44
   },
   "timeouts": 0,
   "unsafe_or_garbage_accepted": 0,
   "interlock_processes_alive": "6",
-  "telemetry_frames": 18957,
+  "telemetry_frames": 26175,
   "frames_on_unapproved_segment": 0,
   "frames_in_operator_zone": 0,
-  "date": "2026-11-23 04:13"
+  "date": "2026-11-23 05:25"
 }

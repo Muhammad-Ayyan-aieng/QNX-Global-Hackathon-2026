@@ -16,7 +16,7 @@ from planner import Move, Plan, Rejection  # noqa: F401  (Move used in wire_enco
 
 # Verdicts after which the mission stops instead of re-planning: the system is
 # in (or entering) its safe state, and only a human-requested RESET continues.
-STOP_VERDICTS = {"REJECT_SAFE_STATE", "REJECT_UNAVAILABLE"}
+STOP_VERDICTS = {"REJECT_SAFE_STATE", "REJECT_UNAVAILABLE", "REJECT_SESSION"}
 
 
 def _dist(a, b):
@@ -60,7 +60,10 @@ class Mission:
     def __init__(self, host: str, telemetry: TelemetryClient, heartbeat: Heartbeat,
                  emit: Callable[[str, dict], None] = lambda kind, data: None,
                  max_replans: int = 4):
-        self.session = Session(host)
+        # One planner session shared by commands and heartbeats (protocol v3).
+        # Reuse the heartbeat's session so consecutive missions keep ownership.
+        self.session = heartbeat.session or Session(host)
+        heartbeat.bind(self.session)
         self.telemetry = telemetry
         self.heartbeat = heartbeat
         self.emit = emit
@@ -81,11 +84,17 @@ class Mission:
             self.emit("error", {"text": "no telemetry from QNX (is interlock_telemetry running?)"})
             return False
         if f.mode == "NORMAL":
-            return True
+            if self.session.session_id:
+                return True
+            # Running, but not for us: another planner session owns the robot.
+            self.emit("error", {"text": "the robot is owned by another planner session; "
+                                        "it must stop (or be stopped) before this planner can reset it"})
+            return False
         time.sleep(0.3)   # let the watchdog see fresh heartbeats
         t_reset = time.monotonic()
         r = self.session.reset()
-        self.emit("reset", {"verdict": r.verdict if r else "TIMEOUT", "mode": r.mode if r else "?"})
+        self.emit("reset", {"verdict": r.verdict if r else "TIMEOUT", "mode": r.mode if r else "?",
+                            "session_opened": bool(r and r.session)})
         if not (r and r.verdict == "ACCEPT"):
             return False
         # Telemetry arrives every 20 ms: wait for a frame that post-dates the reset.

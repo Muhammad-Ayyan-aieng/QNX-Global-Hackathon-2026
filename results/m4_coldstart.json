@@ -1,35 +1,37 @@
 {
   "cold (-W: no lock, no warm-up)": {
-    "first_decision_us": {
+    "first_command_us": {
       "n": 5,
-      "min": 1.868,
-      "median": 2.011,
-      "p95": 2.608,
-      "max": 2.608
+      "min": 0.98,
+      "median": 1.095,
+      "p95": 1.385,
+      "max": 1.385
     },
-    "second_decision_us": {
+    "second_command_us": {
       "n": 5,
-      "min": 0.851,
-      "median": 1.151,
-      "p95": 2.072,
-      "max": 2.072
-    }
+      "min": 0.531,
+      "median": 0.55,
+      "p95": 0.693,
+      "max": 0.693
+    },
+    "note": "protocol v3: measured on the first COMMAND after a fresh start (heartbeats and the opening RESET come before it)"
   },
   "warm (mlockall + warm-up)": {
-    "first_decision_us": {
+    "first_command_us": {
       "n": 5,
-      "min": 1.48,
-      "median": 1.528,
-      "p95": 1.747,
-      "max": 1.747
+      "min": 0.807,
+      "median": 0.939,
+      "p95": 1.855,
+      "max": 1.855
     },
-    "second_decision_us": {
+    "second_command_us": {
       "n": 5,
-      "min": 0.838,
-      "median": 1.056,
-      "p95": 1.393,
-      "max": 1.393
-    }
+      "min": 0.514,
+      "median": 0.626,
+      "p95": 1.613,
+      "max": 1.613
+    },
+    "note": "protocol v3: measured on the first COMMAND after a fresh start (heartbeats and the opening RESET come before it)"
   },
-  "date": "2026-11-23 04:16"
+  "date": "2026-11-23 05:28"
 }

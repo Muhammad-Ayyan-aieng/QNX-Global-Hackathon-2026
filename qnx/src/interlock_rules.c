@@ -26,6 +26,7 @@ void interlock_state_init(interlock_state_t *st, const float home_m[3])
 {
     memset(st, 0, sizeof(*st));
     memcpy(st->position_m, home_m, sizeof(st->position_m));
+    st->controller_mode = INTERLOCK_MODE_SAFE_STOP;   /* safe default until told otherwise */
     interlock_fresh_init(&st->fresh);
 }
 
@@ -178,6 +179,7 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
 
     const uint16_t type = hdr.type;
     uint64_t sent_us;
+    uint32_t msg_session;
     interlock_cmd_wire_t cmd;
     memset(&cmd, 0, sizeof(cmd));
     float target[3] = { 0.0f, 0.0f, 0.0f };
@@ -185,6 +187,7 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
     if (type == INTERLOCK_MSG_COMMAND) {
         memcpy(&cmd, buf, sizeof(cmd));
         sent_us = cmd.sent_us;
+        msg_session = cmd.session;
         /* Rule 7c: impossible values. Copy out of the packed struct into an
          * aligned array before using the coordinates. */
         memcpy(target, cmd.target_m, sizeof(target));
@@ -197,11 +200,38 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
         interlock_ctrl_wire_t ctrl;
         memcpy(&ctrl, buf, sizeof(ctrl));
         sent_us = ctrl.sent_us;
+        msg_session = ctrl.session;
     }
 
-    /* STATUS is read-only: no ordering or freshness requirements. */
+    /* STATUS is read-only: no session, ordering or freshness requirements. */
     if (type == INTERLOCK_MSG_STATUS) {
         return decide(INTERLOCK_STATUS_ACK, type, hdr.seq, 0.0f, 0.0f);
+    }
+
+    /* Rule 5: planner session (protocol v3). A safe stop ends the session, so
+     * whoever resets the robot next owns it. Checked before the sequence number
+     * so that a stranger's messages cannot advance (and so disturb) the
+     * planner's sequence. */
+    if (st->controller_mode == INTERLOCK_MODE_SAFE_STOP) {
+        st->have_session = 0;
+    }
+    int opens_session = 0;
+    if (type == INTERLOCK_MSG_RESET) {
+        if (st->have_session) {
+            if (msg_session != st->session) {
+                return decide(INTERLOCK_REJECT_SESSION, type, hdr.seq, (float)msg_session, 0.0f);
+            }
+        } else {
+            opens_session = 1;          /* stopped, no owner: this RESET may open one */
+        }
+    } else if (st->have_session) {      /* COMMAND or HEARTBEAT */
+        if (msg_session != st->session) {
+            return decide(INTERLOCK_REJECT_SESSION, type, hdr.seq, (float)msg_session, 0.0f);
+        }
+    } else if (type == INTERLOCK_MSG_COMMAND || msg_session != 0) {
+        /* No session yet: only heartbeats with session 0 (so a first RESET can
+         * succeed). A command, or a stale session ID, is refused. */
+        return decide(INTERLOCK_REJECT_SESSION, type, hdr.seq, (float)msg_session, 0.0f);
     }
 
     /* Rule 4a: ordering. A replayed or reordered message is stale by definition.
@@ -228,8 +258,11 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
     switch (type) {
     case INTERLOCK_MSG_HEARTBEAT:
         return decide(INTERLOCK_HEARTBEAT_ACK, type, hdr.seq, (float)excess_us / 1000.0f, 0.0f);
-    case INTERLOCK_MSG_RESET:
-        return decide(INTERLOCK_ACCEPT, type, hdr.seq, 0.0f, 0.0f);
+    case INTERLOCK_MSG_RESET: {
+        interlock_decision_t d = decide(INTERLOCK_ACCEPT, type, hdr.seq, 0.0f, 0.0f);
+        d.opens_session = opens_session;
+        return d;
+    }
     default:
         return check_move(lim, st, &cmd, target);
     }
@@ -240,6 +273,9 @@ int interlock_warm_up_rules(const interlock_limits_t *lim, int iterations)
     interlock_state_t scratch;
     const float home[3] = { 0.0f, 0.0f, 0.3f };
     interlock_state_init(&scratch, home);
+    scratch.controller_mode = INTERLOCK_MODE_NORMAL;   /* a scratch session in progress */
+    scratch.session = 0x5EED5EEDu;
+    scratch.have_session = 1;
     int matched = 0;
     uint64_t now = 1000000;
 
@@ -249,6 +285,7 @@ int interlock_warm_up_rules(const interlock_limits_t *lim, int iterations)
         c.magic   = INTERLOCK_MAGIC;
         c.version = INTERLOCK_VERSION;
         c.type    = INTERLOCK_MSG_COMMAND;
+        c.session = scratch.session;
         now += 1000;
         c.sent_us = now - 500;
 
@@ -282,7 +319,7 @@ const char *interlock_verdict_name(interlock_verdict_t v)
         "REJECT_DURATION", "REJECT_WORKSPACE", "REJECT_KEEPOUT",
         "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
         "REJECT_STALE", "REJECT_BUSY", "REJECT_SAFE_STATE",
-        "HEARTBEAT_ACK", "STATUS_ACK",
+        "HEARTBEAT_ACK", "STATUS_ACK", "REJECT_SESSION",
     };
     return ((unsigned)v < INTERLOCK_VERDICT_COUNT) ? names[v] : "UNKNOWN";
 }

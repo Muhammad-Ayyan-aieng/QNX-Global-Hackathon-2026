@@ -13,6 +13,16 @@
 
 static uint64_t now_us = 5000000; /* local clock; advanced by the tests */
 static const uint64_t OFFSET = 1234567; /* host clock differs from local clock */
+static const uint32_t SESSION = 0xABCD1234u;
+static uint32_t msg_session = 0xABCD1234u; /* session ID put into test messages */
+
+/* Pretend a planner session is open (as after an accepted RESET). */
+static void own(interlock_state_t *st)
+{
+    st->controller_mode = INTERLOCK_MODE_NORMAL;
+    st->session = SESSION;
+    st->have_session = 1;
+}
 
 static interlock_cmd_wire_t make_cmd(uint32_t seq, float x, float y, float z, uint32_t ms)
 {
@@ -22,6 +32,7 @@ static interlock_cmd_wire_t make_cmd(uint32_t seq, float x, float y, float z, ui
     c.version     = INTERLOCK_VERSION;
     c.type        = INTERLOCK_MSG_COMMAND;
     c.seq         = seq;
+    c.session     = msg_session;
     c.sent_us     = now_us - OFFSET - 500;   /* 0.5 ms network delay */
     c.target_m[0] = x;
     c.target_m[1] = y;
@@ -39,6 +50,7 @@ static interlock_ctrl_wire_t make_ctrl(uint16_t type, uint32_t seq, uint64_t del
     c.version = INTERLOCK_VERSION;
     c.type    = type;
     c.seq     = seq;
+    c.session = msg_session;
     c.sent_us = now_us - OFFSET - delay_us;
     c.crc32   = interlock_crc32(&c, offsetof(interlock_ctrl_wire_t, crc32));
     return c;
@@ -73,9 +85,9 @@ static void test_rules(void)
     interlock_default_limits(&lim);
 
     /* Wire sizes are part of the protocol contract with the Python host. */
-    EXPECT(sizeof(interlock_cmd_wire_t) == 40, "cmd size %zu", sizeof(interlock_cmd_wire_t));
-    EXPECT(sizeof(interlock_ctrl_wire_t) == 24, "ctrl size %zu", sizeof(interlock_ctrl_wire_t));
-    EXPECT(sizeof(interlock_reply_wire_t) == 32, "reply size %zu", sizeof(interlock_reply_wire_t));
+    EXPECT(sizeof(interlock_cmd_wire_t) == 44, "cmd size %zu", sizeof(interlock_cmd_wire_t));
+    EXPECT(sizeof(interlock_ctrl_wire_t) == 28, "ctrl size %zu", sizeof(interlock_ctrl_wire_t));
+    EXPECT(sizeof(interlock_reply_wire_t) == 36, "reply size %zu", sizeof(interlock_reply_wire_t));
     EXPECT(sizeof(interlock_telemetry_wire_t) == 84, "telemetry size %zu", sizeof(interlock_telemetry_wire_t));
 
     /* CRC-32 known answer ("123456789" -> 0xCBF43926), same as zlib.crc32. */
@@ -83,6 +95,7 @@ static void test_rules(void)
 
     /* The same scenario sequence the host client sends. */
     interlock_state_init(&st, home);
+    own(&st);
 
     c = make_cmd(1, 0.10f, 0.10f, 0.30f, 1000);   /* d=0.141 m, v=0.28, a=0.57 */
     EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
@@ -136,7 +149,7 @@ static void test_rules(void)
 
     /* A command sized like a control message is malformed. */
     c = make_cmd(15, 0.0f, 0.0f, 0.30f, 2500);
-    EXPECT_VERDICT(interlock_evaluate(&lim, &st, (const uint8_t *)&c, 24, now_us).verdict,
+    EXPECT_VERDICT(interlock_evaluate(&lim, &st, (const uint8_t *)&c, sizeof(interlock_ctrl_wire_t), now_us).verdict,
                    INTERLOCK_REJECT_MALFORMED);
 
     /* NULL / empty input must not crash. */
@@ -150,6 +163,7 @@ static void test_control_messages(void)
     const float home[3] = { 0.0f, 0.0f, 0.3f };
     interlock_default_limits(&lim);
     interlock_state_init(&st, home);
+    own(&st);
 
     interlock_ctrl_wire_t hb = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 1, 500);
     EXPECT_VERDICT(run_ctrl(&lim, &st, &hb), INTERLOCK_HEARTBEAT_ACK);
@@ -274,6 +288,70 @@ static void test_geometry(void)
     EXPECT(interlock_segment_hits_box(c0, c0, &b), "point inside box");
 }
 
+/* Protocol v3: planner sessions. */
+static void test_sessions(void)
+{
+    interlock_limits_t lim;
+    interlock_state_t st;
+    const float home[3] = { 0.0f, 0.0f, 0.3f };
+    interlock_default_limits(&lim);
+    interlock_state_init(&st, home);          /* fresh: SAFE_STOP, no session */
+    interlock_decision_t d;
+    interlock_cmd_wire_t c;
+    interlock_ctrl_wire_t m;
+
+    /* No session yet: heartbeats with session 0 are fine, anything else is not. */
+    msg_session = 0;
+    m = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 1, 500);
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &m), INTERLOCK_HEARTBEAT_ACK);
+    msg_session = 77;
+    m = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 2, 500);  /* stale session ID */
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &m), INTERLOCK_REJECT_SESSION);
+    msg_session = 0;
+    c = make_cmd(1, 0.0f, 0.1f, 0.3f, 1000);        /* command without a session */
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_SESSION);
+
+    /* A RESET while stopped opens a session (the validator then assigns the ID). */
+    m = make_ctrl(INTERLOCK_MSG_RESET, 2, 500);
+    now_us += 1000;
+    d = interlock_evaluate(&lim, &st, (const uint8_t *)&m, sizeof(m), now_us);
+    EXPECT_VERDICT(d.verdict, INTERLOCK_ACCEPT);
+    EXPECT(d.opens_session == 1, "stopped RESET opens a session");
+    own(&st);                                       /* controller accepted; ID = SESSION */
+
+    /* The owner's messages pass; a stranger's are refused... */
+    msg_session = SESSION;
+    c = make_cmd(3, 0.0f, 0.1f, 0.3f, 1000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+    msg_session = 0;
+    m = make_ctrl(INTERLOCK_MSG_HEARTBEAT, 3, 500); /* e.g. a forgotten Studio window */
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &m), INTERLOCK_REJECT_SESSION);
+    m = make_ctrl(INTERLOCK_MSG_RESET, 100, 500);   /* hijack attempt while running */
+    EXPECT_VERDICT(run_ctrl(&lim, &st, &m), INTERLOCK_REJECT_SESSION);
+    msg_session = SESSION + 1;
+    c = make_cmd(1000, 0.0f, 0.0f, 0.3f, 1000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_SESSION);
+
+    /* ...and cannot disturb the owner's sequence numbering. */
+    msg_session = SESSION;
+    c = make_cmd(4, 0.0f, 0.0f, 0.3f, 1000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+
+    /* The owner's RESET while running is accepted but opens nothing new. */
+    m = make_ctrl(INTERLOCK_MSG_RESET, 5, 500);
+    now_us += 1000;
+    d = interlock_evaluate(&lim, &st, (const uint8_t *)&m, sizeof(m), now_us);
+    EXPECT(d.verdict == INTERLOCK_ACCEPT && d.opens_session == 0, "owner RESET keeps the session");
+
+    /* A safe stop ends the session: the old ID no longer works. */
+    st.controller_mode = INTERLOCK_MODE_SAFE_STOP;
+    c = make_cmd(6, 0.0f, 0.1f, 0.3f, 1000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_SESSION);
+    EXPECT(st.have_session == 0, "session cleared in SAFE_STOP");
+
+    msg_session = SESSION;   /* restore for the other tests */
+}
+
 static void test_warm_up(void)
 {
     interlock_limits_t lim;
@@ -289,6 +367,7 @@ int main(void)
     test_control_messages();
     test_freshness();
     test_geometry();
+    test_sessions();
     test_warm_up();
     test_motion_all();
     return test_report();

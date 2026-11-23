@@ -11,6 +11,10 @@
  *   1  M1: move command (32 B), reply (28 B)
  *   2  M2: + sent_us timestamp, heartbeat / reset / status messages, mode and
  *          fault in every reply
+ *   3  M4: + planner session. An accepted RESET (while stopped) opens a session
+ *          and returns its random ID; COMMAND, HEARTBEAT and later RESETs must
+ *          carry it. A safe stop ends the session. Command 44 B, control 28 B,
+ *          reply 36 B.
  */
 #ifndef INTERLOCK_PROTOCOL_H
 #define INTERLOCK_PROTOCOL_H
@@ -18,7 +22,7 @@
 #include <stdint.h>
 
 #define INTERLOCK_MAGIC    0x4B434C49u /* "ILCK" as little-endian bytes */
-#define INTERLOCK_VERSION  2u
+#define INTERLOCK_VERSION  3u
 #define INTERLOCK_UDP_PORT       5555  /* commands in, verdicts out (gateway) */
 #define INTERLOCK_TELEMETRY_PORT 5556  /* subscriptions in, telemetry out (read-only) */
 #define INTERLOCK_MAX_WIRE 256         /* largest datagram the gateway forwards */
@@ -40,24 +44,26 @@ typedef struct __attribute__((packed)) {
     uint32_t seq;
 } interlock_hdr_wire_t;
 
-/* Move command, 40 bytes. Python: struct.pack('<IHHIQ3fII', ...) */
+/* Move command, 44 bytes. Python: struct.pack('<IHHIIQ3fII', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
     uint16_t type;          /* INTERLOCK_MSG_COMMAND */
     uint32_t seq;           /* strictly increasing; shared with RESET */
+    uint32_t session;       /* session ID returned by the RESET that opened it */
     uint64_t sent_us;       /* sender's monotonic clock, microseconds */
     float    target_m[3];   /* x, y, z in metres, robot base frame */
     uint32_t duration_ms;   /* requested time to reach the target */
     uint32_t crc32;         /* CRC-32 (zlib) over all preceding bytes */
 } interlock_cmd_wire_t;
 
-/* Heartbeat / reset / status, 24 bytes. Python: struct.pack('<IHHIQI', ...) */
+/* Heartbeat / reset / status / subscribe, 28 bytes. Python: struct.pack('<IHHIIQI', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
-    uint16_t type;          /* HEARTBEAT, RESET or STATUS */
+    uint16_t type;          /* HEARTBEAT, RESET, STATUS or SUBSCRIBE */
     uint32_t seq;           /* HEARTBEAT has its own sequence; RESET shares COMMAND's */
+    uint32_t session;       /* 0 before a session exists (heartbeats, opening RESET) */
     uint64_t sent_us;
     uint32_t crc32;
 } interlock_ctrl_wire_t;
@@ -78,6 +84,7 @@ typedef enum {
     INTERLOCK_REJECT_SAFE_STATE   = 12, /* robot is braking or stopped by a fault */
     INTERLOCK_HEARTBEAT_ACK       = 13,
     INTERLOCK_STATUS_ACK          = 14,
+    INTERLOCK_REJECT_SESSION      = 15, /* not from the planner session that owns the robot */
     INTERLOCK_VERDICT_COUNT
 } interlock_verdict_t;
 
@@ -97,7 +104,7 @@ typedef enum {
     INTERLOCK_FAULT_UNKNOWN        = 0xFFFF,
 } interlock_fault_t;
 
-/* Interlock -> host reply, 32 bytes. Python: struct.unpack('<IHHIffIHHI', ...) */
+/* Interlock -> host reply, 36 bytes. Python: struct.unpack('<IHHIffIHHII', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
@@ -108,6 +115,8 @@ typedef struct __attribute__((packed)) {
     uint32_t validate_ns;   /* time spent in the rule check, from ClockCycles() */
     uint16_t mode;          /* interlock_mode_t of the controller after handling */
     uint16_t fault;         /* interlock_fault_t: last fault reason */
+    uint32_t session;       /* the new session ID, only in the reply to the RESET that
+                               opened it; 0 otherwise (it is never revealed again) */
     uint32_t crc32;         /* CRC-32 over all preceding bytes */
 } interlock_reply_wire_t;
 

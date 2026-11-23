@@ -105,6 +105,7 @@ class Rig:
         self.tel.start()
         self.hb = Heartbeat(host)
         self.s = Session(host)
+        self.hb.bind(self.s)      # protocol v3: one planner session
 
     def ready(self):
         self.hb.start()
@@ -223,13 +224,15 @@ def exp_fuzz(host, n):
             pkt = bytes(rng.getrandbits(8) for _ in range(rng.randint(0, 120)))
         elif kind == "bitflip":
             seq += 1
-            base = bytearray(pack_cmd(seq, 0.0, 0.1, 0.3, 1000))
+            base = bytearray(pack_cmd(seq, 0.0, 0.1, 0.3, 1000, session=rig.s.session_id))
             for _ in range(rng.randint(1, 3)):
                 base[rng.randrange(len(base))] ^= 1 << rng.randrange(8)
             pkt = bytes(base)
         elif kind == "control":
             seq += 1
-            pkt = pack_ctrl(rng.choice([2, 3, 4, 5, 6, 7, 99]), seq)
+            # random type, and a random (wrong) or no session: must never take over
+            pkt = pack_ctrl(rng.choice([2, 3, 4, 5, 6, 7, 99]), seq,
+                            session=rng.choice([0, rng.getrandbits(32)]))
             expect_unsafe = False   # heartbeats / resets / status are not moves
         else:
             seq += 1
@@ -239,7 +242,7 @@ def exp_fuzz(host, n):
             x, y, z = (coord() for _ in range(3)) if pick < 0.5 else (
                 rng.uniform(-0.55, 0.55), rng.uniform(-0.55, 0.55), rng.uniform(-0.05, 0.85))
             ms = rng.choice([0, 1, 49, 50, 51, 100, 500, 2000, 9999, 10000, 10001, 2**32 - 1])
-            pkt = pack_cmd(seq, x, y, z, ms)
+            pkt = pack_cmd(seq, x, y, z, ms, session=rig.s.session_id)
             tgt = (x, y, z)
             # Position-independent certainly-unsafe conditions:
             bad = (any(math.isnan(v) or math.isinf(v) for v in tgt) or not inside(tgt, WORKSPACE)
@@ -303,16 +306,25 @@ def exp_coldstart(host, n):
         firsts, seconds = [], []
         for i in range(n):
             deploy({"VALIDATOR_OPTS": opts})
-            link = P.Link(host, timeout=1.0)
-            base = P.initial_seq()
-            r1 = link.request(pack_cmd(base + 1, 0.05, 0.05, 0.30, 1000))   # first decision ever
-            r2 = link.request(pack_cmd(base + 2, 0.05, 0.05, 0.30, 1000))
-            if r1 and r2:
+            # Protocol v3: open a session first (pre-session heartbeats, RESET), so the
+            # first COMMAND runs the full rule path; time that first command.
+            s = Session(host)
+            hb = Heartbeat(host)
+            hb.bind(s)
+            hb.start()
+            time.sleep(0.3)
+            s.reset()
+            r1 = s.move(0.05, 0.05, 0.30, 1000)    # first command after a fresh start
+            r2 = s.move(0.05, 0.05, 0.30, 1000)    # second (robot busy: rules still run first)
+            hb.stop()
+            if r1 and r2 and r1.verdict == "ACCEPT":
                 firsts.append(r1.validate_ns / 1000.0)
                 seconds.append(r2.validate_ns / 1000.0)
             print(f"  {label} start {i + 1}/{n}: first {firsts[-1] if firsts else '?'} us, "
                   f"second {seconds[-1] if seconds else '?'} us", flush=True)
-        out[label] = {"first_decision_us": summary(firsts), "second_decision_us": summary(seconds)}
+        out[label] = {"first_command_us": summary(firsts), "second_command_us": summary(seconds),
+                      "note": "protocol v3: measured on the first COMMAND after a fresh start "
+                              "(heartbeats and the opening RESET come before it)"}
     deploy()   # leave the default (warm) build running
     return out
 

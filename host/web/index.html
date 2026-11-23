@@ -133,6 +133,7 @@ const REASON = {
   REJECT_BUSY: () => `robot still executing the previous move`,
   REJECT_SAFE_STATE: () => `robot is in its safe state — reset needed`,
   REJECT_UNAVAILABLE: () => `a safety process is unreachable — failed closed`,
+  REJECT_SESSION: () => `not from the planner session that owns the robot`,
 };
 
 // ------------------------------------------------------------------ drawing

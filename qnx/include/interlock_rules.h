@@ -26,14 +26,18 @@ typedef struct {
     uint32_t        max_excess_delay_us; /* freshness: lateness vs best-seen delay */
 } interlock_limits_t;
 
-/* Validator state. position_m is refreshed from the controller (which owns the
- * real robot state) before every evaluation; the rules never move it. */
+/* Validator state. position_m and controller_mode are refreshed from the
+ * controller (which owns the real robot state) before every evaluation; the
+ * rules never move the robot. */
 typedef struct {
     float             position_m[3];
-    uint32_t          last_seq;      /* COMMAND and RESET */
+    uint16_t          controller_mode; /* interlock_mode_t; SAFE_STOP ends the session */
+    uint32_t          last_seq;        /* COMMAND and RESET */
     int               have_seq;
-    uint32_t          last_hb_seq;   /* HEARTBEAT */
+    uint32_t          last_hb_seq;     /* HEARTBEAT */
     int               have_hb_seq;
+    uint32_t          session;         /* current planner session (if have_session) */
+    int               have_session;
     interlock_fresh_t fresh;
 } interlock_state_t;
 
@@ -45,6 +49,9 @@ typedef struct {
     float               limit;
     float               target_m[3]; /* valid for an accepted COMMAND */
     uint32_t            duration_ms; /* valid for an accepted COMMAND */
+    int                 opens_session; /* accepted RESET that starts a new session:
+                                          the caller assigns the ID if the controller
+                                          accepts the reset */
 } interlock_decision_t;
 
 void interlock_default_limits(interlock_limits_t *lim);
@@ -56,9 +63,16 @@ void interlock_state_init(interlock_state_t *st, const float home_m[3]);
  *
  * Results by message type when every check passes:
  *   COMMAND   -> ACCEPT (caller must still get the controller to execute it)
- *   RESET     -> ACCEPT (caller asks the controller to leave the safe state)
+ *   RESET     -> ACCEPT (caller asks the controller to leave the safe state);
+ *                opens_session is set when it starts a new planner session
  *   HEARTBEAT -> HEARTBEAT_ACK (caller forwards it to the watchdog)
- *   STATUS    -> STATUS_ACK (read-only: no sequence or freshness checks)
+ *   STATUS    -> STATUS_ACK (read-only: no session, sequence or freshness checks)
+ *
+ * Session rule (protocol v3): while a session exists, COMMAND, HEARTBEAT and
+ * RESET must carry its ID, else REJECT_SESSION - checked before the sequence
+ * number, so strangers cannot disturb the planner's numbering. Without a
+ * session, only heartbeats with session 0 and a RESET (which opens one) are
+ * accepted. A controller in SAFE_STOP ends the session.
  */
 interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
                                         interlock_state_t *st,

@@ -63,6 +63,7 @@ class Studio:
         self.hub = Hub()
         self.heartbeat = Heartbeat(qnx_host)
         self.session = Session(qnx_host)
+        self.heartbeat.bind(self.session)   # one planner session for commands and heartbeats
         self.mission = None
         self.mission_thread = None
         self._last_tel = 0.0

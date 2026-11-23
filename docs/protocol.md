@@ -1,4 +1,4 @@
-# Protocol (version 2)
+# Protocol (version 3)
 
 Source of truth: [`qnx/include/interlock_protocol.h`](../qnx/include/interlock_protocol.h).
 The Python side is [`host/interlock_proto.py`](../host/interlock_proto.py).
@@ -7,6 +7,7 @@ The Python side is [`host/interlock_proto.py`](../host/interlock_proto.py).
 |---|---|---|
 | 1 | M1 | Move command (32 B) and reply (28 B) |
 | 2 | M2 | `sent_us` timestamp; HEARTBEAT, RESET and STATUS messages; controller mode and fault in every reply. v1 messages are refused. |
+| 3 | M4 | **Planner session**: a `session` field in every host message and in the reply. Command 44 B, control 28 B, reply 36 B. v2 messages are refused. |
 
 ## Transport
 
@@ -17,59 +18,86 @@ The Python side is [`host/interlock_proto.py`](../host/interlock_proto.py).
 | Byte order | Little-endian |
 | Layout | C structs with `__attribute__((packed))`, no padding |
 | Magic | `0x4B434C49`, the bytes `I L C K` |
-| Version | 2 |
+| Version | 3 |
 | Integrity | CRC-32 (IEEE 802.3, reflected polynomial `0xEDB88320`), the same as Python `zlib.crc32`, over every byte before the final `crc32` field |
 | Clock | `sent_us` is the sender's **monotonic** clock in microseconds. Clocks are never synchronised; see [Safety rules](safety_rules.md#freshness-rule-4b). |
 | Max datagram forwarded | 256 bytes (`INTERLOCK_MAX_WIRE`) |
 
 ## Message types (host → QNX)
 
-| Type | Name | Size | Sequence counter | Purpose |
-|---|---|---|---|---|
-| 1 | COMMAND | 40 B | shared with RESET | Propose a move |
-| 2 | HEARTBEAT | 24 B | its own | "The planner is alive". Send every 50 ms. |
-| 3 | RESET | 24 B | shared with COMMAND | Ask to leave the safe state |
-| 4 | STATUS | 24 B | none (read-only) | Read mode, fault, speed and worst loop period |
+| Type | Name | Size | Sequence counter | Session | Purpose |
+|---|---|---|---|---|---|
+| 1 | COMMAND | 44 B | shared with RESET | required | Propose a move |
+| 2 | HEARTBEAT | 28 B | its own | required (0 before a session exists) | "The planner is alive". Send every 50 ms. |
+| 3 | RESET | 28 B | shared with COMMAND | required while a session runs; opens one when stopped | Ask to leave the safe state |
+| 4 | STATUS | 28 B | none (read-only) | ignored | Read mode, fault, speed and worst loop period |
 
-### COMMAND (40 bytes)
+## Planner sessions (v3)
 
-Python: `struct.pack('<IHHIQ3fII', ...)`
+A session ties the robot to **one** planner, so that a second program (a forgotten Studio
+window, a test script, a stray process) cannot command it, reset it, or keep it alive with its
+own heartbeats.
+
+| Situation | Accepted | Refused with `REJECT_SESSION` |
+|---|---|---|
+| No session (after start-up or a safe stop) | HEARTBEAT with session 0; a RESET, which **opens** a session | COMMAND; HEARTBEAT with a non-zero (stale) session |
+| Session running | COMMAND, HEARTBEAT, RESET carrying the session ID | Anything with another ID or 0 |
+
+* The validator draws the session ID from QNX's `/dev/urandom` when the controller accepts an
+  opening RESET, and sends it **only** in that RESET's reply (`session` field). Every other reply
+  carries 0, so the ID is never revealed again.
+* **A safe stop ends the session.** Whoever performs the next successful RESET (which needs live
+  heartbeats) owns the robot.
+* The session check runs **before** the sequence check, so a stranger's messages cannot advance
+  the planner's sequence numbers.
+* The host library handles this automatically: `Session.reset()` stores the ID; `Heartbeat.bind()`
+  makes heartbeats carry it; on `REJECT_SESSION` the ID is dropped so pre-session heartbeats can
+  enable the next RESET.
+* **Scope:** a session ID prevents *accidental* cross-talk. It is not authentication: anyone who
+  can watch the network can copy it. A deployed system needs authenticated messages (e.g. an HMAC
+  or DTLS); that is future work.
+
+### COMMAND (44 bytes)
+
+Python: `struct.pack('<IHHIIQ3fII', ...)`
 
 | Offset | Size | Field | Type | Meaning |
 |---|---|---|---|---|
 | 0 | 4 | `magic` | u32 | `0x4B434C49` |
-| 4 | 2 | `version` | u16 | `2` |
+| 4 | 2 | `version` | u16 | `3` |
 | 6 | 2 | `type` | u16 | `1` |
 | 8 | 4 | `seq` | u32 | Strictly increasing (shared with RESET) |
-| 12 | 8 | `sent_us` | u64 | Sender's monotonic clock, µs |
-| 20 | 12 | `target_m[3]` | 3 × f32 | Target x, y, z in metres, robot base frame |
-| 32 | 4 | `duration_ms` | u32 | Requested time to reach the target |
-| 36 | 4 | `crc32` | u32 | CRC-32 of bytes 0–35 |
+| 12 | 4 | `session` | u32 | The planner's session ID |
+| 16 | 8 | `sent_us` | u64 | Sender's monotonic clock, µs |
+| 24 | 12 | `target_m[3]` | 3 × f32 | Target x, y, z in metres, robot base frame |
+| 36 | 4 | `duration_ms` | u32 | Requested time to reach the target |
+| 40 | 4 | `crc32` | u32 | CRC-32 of bytes 0–39 |
 
 The command deliberately has **no velocity or acceleration fields**. Interlock derives them
 itself from the controller's real position. See [Safety rules](safety_rules.md).
 
-### HEARTBEAT / RESET / STATUS (24 bytes)
+### HEARTBEAT / RESET / STATUS / SUBSCRIBE (28 bytes)
 
-Python: `struct.pack('<IHHIQI', ...)`
+Python: `struct.pack('<IHHIIQI', ...)`
 
 | Offset | Size | Field | Type | Meaning |
 |---|---|---|---|---|
 | 0 | 4 | `magic` | u32 | `0x4B434C49` |
-| 4 | 2 | `version` | u16 | `2` |
-| 6 | 2 | `type` | u16 | `2`, `3` or `4` |
+| 4 | 2 | `version` | u16 | `3` |
+| 6 | 2 | `type` | u16 | `2`, `3`, `4` (or `6` SUBSCRIBE, telemetry port) |
 | 8 | 4 | `seq` | u32 | See the table above |
-| 12 | 8 | `sent_us` | u64 | Sender's monotonic clock, µs |
-| 20 | 4 | `crc32` | u32 | CRC-32 of bytes 0–19 |
+| 12 | 4 | `session` | u32 | Session ID, or 0 before a session exists |
+| 16 | 8 | `sent_us` | u64 | Sender's monotonic clock, µs |
+| 24 | 4 | `crc32` | u32 | CRC-32 of bytes 0–23 |
 
-## Reply (QNX → host, 32 bytes)
+## Reply (QNX → host, 36 bytes)
 
-Python: `struct.unpack('<IHHIffIHHI', ...)`
+Python: `struct.unpack('<IHHIffIHHII', ...)`
 
 | Offset | Size | Field | Type | Meaning |
 |---|---|---|---|---|
 | 0 | 4 | `magic` | u32 | `0x4B434C49` |
-| 4 | 2 | `version` | u16 | `2` |
+| 4 | 2 | `version` | u16 | `3` |
 | 6 | 2 | `verdict` | u16 | See the table below |
 | 8 | 4 | `seq` | u32 | The message's sequence number, or 0 if it could not be parsed |
 | 12 | 4 | `measured` | f32 | Rule-specific value (see below) |
@@ -77,7 +105,8 @@ Python: `struct.unpack('<IHHIffIHHI', ...)`
 | 20 | 4 | `validate_ns` | u32 | Time spent in the rule check, from `ClockCycles()` |
 | 24 | 2 | `mode` | u16 | Controller mode after handling: 0 NORMAL, 1 BRAKING, 2 SAFE_STOP, 0xFFFF unknown |
 | 26 | 2 | `fault` | u16 | Last fault: 0 NONE, 1 STARTUP, 2 ENABLE_TIMEOUT, 3 HEARTBEAT_LOST, 4 VALIDATOR_DOWN, 0xFFFF unknown |
-| 28 | 4 | `crc32` | u32 | CRC-32 of bytes 0–27 |
+| 28 | 4 | `session` | u32 | The new session ID, only in the reply to the RESET that opened it; otherwise 0 |
+| 32 | 4 | `crc32` | u32 | CRC-32 of bytes 0–31 |
 
 ## Verdict codes
 
@@ -98,10 +127,11 @@ Python: `struct.unpack('<IHHIffIHHI', ...)`
 | 12 | `REJECT_SAFE_STATE` | Braking or stopped by a fault; RESET while healthy first | — |
 | 13 | `HEARTBEAT_ACK` | Heartbeat accepted and forwarded to the watchdog | ms late / 0 |
 | 14 | `STATUS_ACK` | Status reply | current speed m/s / worst loop period µs |
+| 15 | `REJECT_SESSION` | Not from the planner session that owns the robot (or no session yet) | the message's session ID / 0 |
 
 ## Telemetry (M3): QNX → host, read-only
 
-`interlock_telemetry` listens on **UDP port 5556**. A host sends a 24-byte control message with
+`interlock_telemetry` listens on **UDP port 5556**. A host sends a 28-byte control message with
 `type = 6` (SUBSCRIBE, same layout as HEARTBEAT; `seq` is ignored) and then receives a TELEMETRY
 frame every 20 ms. Subscriptions expire after 10 s unless renewed; the host library renews every 2 s.
 Up to 4 subscribers.
