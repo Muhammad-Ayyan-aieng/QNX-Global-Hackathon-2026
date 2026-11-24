@@ -1,5 +1,6 @@
 # build output
 qnx/build/
+codelab/build/
 *.o
 
 # editor / tooling (machine-specific paths)

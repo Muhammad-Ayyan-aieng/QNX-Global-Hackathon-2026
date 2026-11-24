@@ -70,6 +70,11 @@ milestone), [architecture](docs/architecture.md), [technology stack](docs/tech-s
 [safety rules](docs/safety_rules.md), [testing](docs/testing.md) and the
 [QNX 8.0 setup guide](docs/qnx_setup.md).
 
+**New to QNX?** The [codelab](codelab/README.md) takes you from a Windows PC to a QNX 8.0 target in QEMU
+running your own message-passing server, a 1 ms timer-pulse loop and a resource manager.
+
+**Complete illustrated guide:** [docs/Interlock_RT_Guide.pdf](docs/Interlock_RT_Guide.pdf).
+
 ## Architecture
 
 ```

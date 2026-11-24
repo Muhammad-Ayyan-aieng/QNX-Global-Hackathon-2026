@@ -26,6 +26,7 @@ which technologies we used, and why we chose them.
 | [Safety rules](safety_rules.md) | Every rule, its order, its maths and its verdict |
 | [Testing](testing.md) | How we test, on the host and on QNX, and the results |
 | [Video script](video_script.md) | Shot list, narration and checklist for the demo video |
+| [Codelab](../codelab/README.md) | Bonus-prize tutorial: QNX 8.0 on Windows, from zero to message passing, timer pulses and a resource manager |
 | [Complete guide (PDF)](Interlock_RT_Guide.pdf) | Everything in one document: how it works, every screen and button with screenshots |
 
 ## Milestones

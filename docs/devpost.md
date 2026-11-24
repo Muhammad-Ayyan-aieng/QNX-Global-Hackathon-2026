@@ -41,6 +41,8 @@ priority 45 while the 1 ms control loop at priority 50 keeps its timing (live hi
 **New project:** created from scratch during the submission period (first commit 21 November 2026);
 nothing existed before. The milestone reports in `docs/milestones/` record what was built and when.
 
+**Codelab (Best Codelab / Tutorial field):** https://github.com/Muhammad-Ayyan-aieng/QNX-Global-Hackathon-2026/tree/main/codelab
+
 **Build and run:** QNX SDP 8.0 · target x86_64 QEMU image made with `mkqnximage` · toolchain `qcc`
 (`gcc_ntox86_64`, GCC 12.2.0) · steps in the README, section "Build and run". License: MIT.
 

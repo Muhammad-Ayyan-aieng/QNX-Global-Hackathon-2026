@@ -23,7 +23,7 @@ Every item comes from the hackathon's official rules.
 | Description names the files and functions that use QNX | "Where QNX is used" table in the README | ✅ |
 | Demo video under 3 minutes, public on YouTube, no copyrighted music or third-party trademarks | [Script](../video_script.md) ✅ · recording ☐ |
 | One category selected | **Robotics & Medical** | ☐ |
-| Optional: Best Codelab / Tutorial bonus | Turn the QNX setup guide into a standalone codelab | ☐ |
+| Optional: Best Codelab / Tutorial bonus | [codelab/](../../codelab/README.md): *QNX 8.0 on Windows: from zero to real-time message passing*, every step run on the target | ✅ written · URL goes in the Devpost codelab field |
 
 ## 3. Video plan (under 3:00)
 
