@@ -14,6 +14,7 @@ Every command and every output in this codelab was run on QNX SDP 8.0 (x86_64 QE
 Windows 11 laptop in November 2026. Your numbers will differ a little; the patterns will not.
 
 **Time:** about 2–3 hours, most of it downloads. **Cost:** free (QNX Everywhere non-commercial license).
+**PDF version** (with the full source code in an appendix): [QNX8_Codelab.pdf](QNX8_Codelab.pdf).
 
 ---
 
