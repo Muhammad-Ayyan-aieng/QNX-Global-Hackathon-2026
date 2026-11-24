@@ -6,7 +6,7 @@
 # 1. checks the CPU is quiet (busy host = jittery VM = robot keeps stopping itself)
 # 2. starts the QNX VM if needed (scripts/start_vm.sh)
 # 3. builds and deploys Interlock RT, fresh (robot starts in SAFE_STOP)
-# 4. starts Interlock Studio on http://localhost:8080
+# 4. starts Interlock Studio on http://localhost:8090
 # For the local-AI planner, also run on Windows:  python host\ollama_bridge.py
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -27,10 +27,10 @@ if pgrep -f 'studio.py' >/dev/null; then
 else
   PY="$HOME/interlock-venv/bin/python"; [ -x "$PY" ] || PY=python3
   # Whole subshell redirected, so nothing keeps this script's output pipe open.
-  ( cd "$REPO/host" && exec setsid nohup "$PY" -B -u studio.py "$IP" --port 8080 ) > /tmp/studio.log 2>&1 < /dev/null &
-  for i in $(seq 1 20); do curl -s -m 2 localhost:8080/api/state >/dev/null && break; sleep 1; done
+  ( cd "$REPO/host" && exec setsid nohup "$PY" -B -u studio.py "$IP" --port 8090 ) > /tmp/studio.log 2>&1 < /dev/null &
+  for i in $(seq 1 20); do curl -s -m 2 localhost:8090/api/state >/dev/null && break; sleep 1; done
   head -4 /tmp/studio.log
 fi
 echo
-echo "Ready: open http://localhost:8080 in the Windows browser."
+echo "Ready: open http://localhost:8090 in the Windows browser (8080 is often taken by other dev servers)."
 echo "Terminal shots for the video:  ssh root@$IP 'pidin | grep interlock; cat /dev/interlock'"

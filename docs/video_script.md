@@ -10,7 +10,7 @@ permission. Judges may score on the video alone, so every shot must prove someth
    `uptime` → load average below 2.
 2. **Local AI (optional shot):** in a Windows terminal: `python host\ollama_bridge.py` (leave open).
 3. **Everything else, one command** (Ubuntu, repo root): `bash scripts/demo_prep.sh`
-4. Open **http://localhost:8080** in the browser, **full screen** (F11), zoom 110–125 % for legibility.
+4. Open **http://localhost:8090** in the browser, **full screen** (F11), zoom 110–125 % for legibility.
 5. Open one Ubuntu terminal with a large font (e.g. 18 pt), dark background.
 6. **Privacy:** close email, chat and anything showing your name, email address or phone; hide the
    Windows taskbar if it shows notifications. Don't show product logos you don't need.

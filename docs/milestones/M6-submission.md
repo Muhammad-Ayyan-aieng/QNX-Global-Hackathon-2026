@@ -29,7 +29,7 @@ Every item comes from the hackathon's official rules.
 
 The full shot list with narration and a pre-recording checklist is in
 **[video_script.md](../video_script.md)**. One command prepares everything on recording day
-(starts the VM if needed, deploys fresh, starts Studio): `bash scripts/demo_prep.sh` (about 1 minute).
+(starts the VM if needed, deploys fresh, starts Studio on http://localhost:8090): `bash scripts/demo_prep.sh` (about 1 minute).
 
 | Time | Content |
 |---|---|
