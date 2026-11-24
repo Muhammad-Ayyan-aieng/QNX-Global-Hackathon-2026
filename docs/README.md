@@ -25,6 +25,7 @@ which technologies we used, and why we chose them.
 | [Protocol](protocol.md) | Byte-level wire format between the host and QNX |
 | [Safety rules](safety_rules.md) | Every rule, its order, its maths and its verdict |
 | [Testing](testing.md) | How we test, on the host and on QNX, and the results |
+| [Video script](video_script.md) | Shot list, narration and checklist for the demo video |
 
 ## Milestones
 

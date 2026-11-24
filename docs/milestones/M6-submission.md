@@ -21,21 +21,24 @@ Every item comes from the hackathon's official rules.
 | Build and run instructions name the QNX version, the target and the toolchain | "QNX SDP 8.0, x86_64 QEMU via mkqnximage, qcc gcc_ntox86_64" | ✅ |
 | Text description of features and functionality | Devpost text, drafted from these docs | ☐ |
 | Description names the files and functions that use QNX | "Where QNX is used" table in the README | ✅ |
-| Demo video under 3 minutes, public on YouTube, no copyrighted music or third-party trademarks | Script below | ☐ |
+| Demo video under 3 minutes, public on YouTube, no copyrighted music or third-party trademarks | [Script](../video_script.md) ✅ · recording ☐ |
 | One category selected | **Robotics & Medical** | ☐ |
 | Optional: Best Codelab / Tutorial bonus | Turn the QNX setup guide into a standalone codelab | ☐ |
 
 ## 3. Video plan (under 3:00)
 
+The full shot list with narration and a pre-recording checklist is in
+**[video_script.md](../video_script.md)**. One command prepares everything on recording day
+(starts the VM if needed, deploys fresh, starts Studio): `bash scripts/demo_prep.sh` (about 1 minute).
+
 | Time | Content |
 |---|---|
-| 0:00–0:20 | The problem: AI can propose unsafe robot moves |
-| 0:20–0:40 | Architecture: AI proposes, QNX decides, robot executes |
-| 0:40–1:00 | Normal operation: a valid move is accepted |
-| 1:00–1:35 | Violations rejected live: speed, workspace, keep-out path, stale command |
-| 1:35–2:00 | AI killed: heartbeat lost, the arm brakes to a safe stop |
-| 2:00–2:35 | Evidence on QNX: `pidin` priorities, `/dev/interlock/status`, timing under load |
-| 2:35–2:55 | Why a real-time foundation matters for AI robotics |
+| 0:00–0:35 | The problem, and the architecture: AI proposes, QNX decides |
+| 0:35–0:55 | Proof it is QNX 8.0: `uname`, `pidin` priorities, `cat /dev/interlock` |
+| 0:55–1:25 | Mission in Studio: unsafe moves rejected with reasons, planner re-plans |
+| 1:25–2:05 | Faults: AI goes silent, second program, validator killed (all fail safe) |
+| 2:05–2:25 | CPU hog at priority 45: the 1 kHz loop at 50 keeps its timing |
+| 2:25–2:55 | Recorded M4 evidence, close |
 
 ## 4. Codelab (bonus prize)
 

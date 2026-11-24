@@ -32,6 +32,14 @@ fi
 MAC=$(grep -oP "^OPT_MACADDR='\K[^']+" "$HOME/qnxvm/local/options" | head -1)
 for i in $(seq 1 60); do   # up to ~3 min: booting is slower when the host CPU is busy
   IP=$(sudo virsh net-dhcp-leases default 2>/dev/null | awk -v mac="$MAC" '$0 ~ mac {split($5,a,"/"); ip=a[1]} END {print ip}')
+  # A VM that has been running for hours keeps its address even when libvirt has
+  # forgotten the lease: then find it in the ARP table, or reuse the saved IP.
+  if [ -z "$IP" ]; then
+    IP=$(ip neigh show dev virbr0 | awk -v mac="$MAC" 'tolower($3) == tolower(mac) {print $1; exit}')
+  fi
+  if [ -z "$IP" ] && [ -s "$HOME/qnxvm/ip.txt" ]; then
+    IP=$(cat "$HOME/qnxvm/ip.txt")
+  fi
   if [ -n "$IP" ] && nc -z -w 2 "$IP" 22 2>/dev/null; then
     echo "$IP" > "$HOME/qnxvm/ip.txt"
     ssh-keygen -R "$IP" >/dev/null 2>&1 || true
