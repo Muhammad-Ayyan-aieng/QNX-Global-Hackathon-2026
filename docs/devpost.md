@@ -32,6 +32,18 @@ QNX-specific code: `qnx/src/interlock_controller.c` (timer pulses, `MsgReceive`/
 `/dev/interlock`), `interlock_telemetry.c`. Build: `qnx/Makefile` (`qcc -Vgcc_ntox86_64`).
 Target: QNX SDP 8.0, x86_64, QEMU/KVM. Full setup: `docs/qnx_setup.md`.
 
+**Where the video shows QNX:** 0:35 `uname -a` (QNX 8.0.0), `pidin` with our six processes and
+their real-time priorities, and `cat /dev/interlock` (our resource manager); 1:25–2:05 faults
+handled on QNX (watchdog stop, `slay` of the validator, fail closed); 2:05 a CPU hog at QNX
+priority 45 while the 1 ms control loop at priority 50 keeps its timing (live histogram from
+`interlock_ctl` on the target). *(Update the times after editing the final video.)*
+
+**New project:** created from scratch during the submission period (first commit 21 November 2026);
+nothing existed before. The milestone reports in `docs/milestones/` record what was built and when.
+
+**Build and run:** QNX SDP 8.0 · target x86_64 QEMU image made with `mkqnximage` · toolchain `qcc`
+(`gcc_ntox86_64`, GCC 12.2.0) · steps in the README, section "Build and run". License: MIT.
+
 ---
 
 ## About the project
