@@ -29,8 +29,8 @@ interpreted before it is proven well-formed and authentic.
 
 | # | Check | Verdict on failure | Applies to |
 |---|---|---|---|
-| 1 | At least a 12-byte header; correct magic and version (2) | `REJECT_MALFORMED` | all |
-| 2 | Exact size for the message type (40 or 24 bytes) | `REJECT_MALFORMED` | all |
+| 1 | At least a 12-byte header; correct magic and version (3) | `REJECT_MALFORMED` | all |
+| 2 | Exact size for the message type (44 or 28 bytes) | `REJECT_MALFORMED` | all |
 | 3 | CRC-32 matches | `REJECT_CRC` | all |
 | 4 | Coordinates are finite (no NaN or ∞) | `REJECT_MALFORMED` | COMMAND |
 | — | STATUS stops here → `STATUS_ACK` (read-only) | | STATUS |

@@ -152,9 +152,7 @@ little faster. Detection and braking happened in the same millisecond in all 10 
 
 ### 7.4 Fuzzing, 3,000 messages ([raw](../../results/m4_fuzz.json))
 
-| Result | Value |
-|---|---|
-| | v2 run | v3 run |
+| Result | v2 run | v3 run |
 |---|---|---|
 | Unsafe or garbage messages accepted | **0** | **0** |
 | Timeouts / crashed processes | 0 / 0 (all 6 alive) | 0 / 0 (all 6 alive) |
