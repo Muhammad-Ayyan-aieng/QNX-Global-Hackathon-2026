@@ -104,6 +104,9 @@ starved control loop. The two genuine bugs it exposed were fixed before the clea
 * The fault buttons act on the real target (they really kill processes); Studio is meant for a
   development machine, and binds to localhost only.
 * The histogram poll uses SSH; while a CPU hog starves `sshd`, polls are skipped.
+* Running the local AI model on the same laptop as the QNX VM can starve the VM (the robot then
+  stops itself). `INTERLOCK_OLLAMA_THREADS=4` caps the model's CPU threads; with it, the demo's local-AI
+  mission ran normally (5 safe moves accepted, 5 unsafe rejected).
 
 ## 9. Next
 

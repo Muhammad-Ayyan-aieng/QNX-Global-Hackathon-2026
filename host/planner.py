@@ -337,6 +337,10 @@ class OllamaPlanner:
             "stream": False,
             "options": {"temperature": self.temperature},
         }
+        # On a laptop that also runs the QNX VM, a model using every CPU core starves
+        # the VM and the robot (correctly) stops itself. INTERLOCK_OLLAMA_THREADS caps it.
+        if os.environ.get("INTERLOCK_OLLAMA_THREADS"):
+            body["options"]["num_thread"] = int(os.environ["INTERLOCK_OLLAMA_THREADS"])
         req = urllib.request.Request(self.host + "/api/chat", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
         t0 = time.monotonic()
