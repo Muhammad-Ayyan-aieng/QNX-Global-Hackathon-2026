@@ -105,7 +105,7 @@ def main():
     ev = c.get("/api/evidence")
     page = urllib.request.urlopen(args.studio + "/", timeout=5).read()
     check("state endpoint", "planners" in st, ", ".join(f"{k}={v['available']}" for k, v in st["planners"].items()))
-    check("page served with the M4 tabs", b"Faults (M4)" in page and b"Evidence (M4)" in page, f"{len(page)} bytes")
+    check("page served with the M4 tabs", b"Fault injection" in page and b"Evidence" in page, f"{len(page)} bytes")
     check("evidence holds the M4 results", all(k in ev for k in ("heartbeat", "validator", "fuzz", "safe", "load")),
           ", ".join(sorted(ev)))
 

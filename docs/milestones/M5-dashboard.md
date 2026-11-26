@@ -8,10 +8,10 @@ automated check: `python3 host/m5_check.py --ollama` (with Studio running).
 
 M5 turns Interlock Studio into the place where the **M4 evidence can be seen and reproduced
 live**. Next to the robot cell and the mission controls, the dashboard now has:
-- a **Faults (M4)** tab that injects the M4 faults on the running system, one button each, and
+- a **Fault injection** tab that injects the M4 faults on the running system, one button each, and
   reports how QNX reacted;
 - a live view of the **QNX control loop's timing histogram**;
-- an **Evidence (M4)** tab with the recorded M4 results.
+- an **Evidence** tab with the recorded M4 results.
 
 ## 2. Goals and acceptance criteria
 
@@ -32,7 +32,7 @@ live**. Next to the robot cell and the mission controls, the dashboard now has:
 | QNX timing poller | `QnxStats` in the same file | `interlock_ctl stats` over SSH every 2 s → `qnxstats` event → histogram in the browser |
 | Evidence loader | `load_evidence()` | Reads `results/m4_*.json` and `m4_load.csv` |
 | Studio endpoints | [studio.py](../../host/studio.py) | `POST /api/fault`, `POST /api/stats-reset`, `GET /api/evidence` |
-| Page | [web/index.html](../../host/web/index.html) | Tabs: **Mission · Faults (M4) · Evidence (M4)**; log-scaled histogram; evidence tables |
+| Page | [web/index.html](../../host/web/index.html) | Tabs: **Mission · Fault injection · Evidence**; mission and fault status lines (buttons lock while busy); log-scaled histogram; evidence tables |
 | Dashboard check | [m5_check.py](../../host/m5_check.py) | Drives Studio over HTTP + SSE like a browser: S1 endpoints · S2 histogram · S3 scripted mission · S4 refused faults · S5 AI silent · S6 validator kill · S7 CPU hog · S8 local-AI mission |
 
 ## 4. How we built it

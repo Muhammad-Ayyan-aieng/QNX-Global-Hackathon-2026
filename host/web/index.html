@@ -21,15 +21,30 @@
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
   .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   .dot.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; padding: 12px;
+  /* The arm view is limited by height, so a wider panel costs the drawing nothing. */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(400px, 34vw, 560px); gap: 12px; padding: 12px;
     height: calc(100% - 49px); }
   .stage { position: relative; background: var(--panel); border: 1px solid var(--line);
     border-radius: 10px; overflow: hidden; min-height: 300px; }
   canvas { width: 100%; height: 100%; display: block; }
   .banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
     padding: 6px 14px; border-radius: 999px; font-weight: 600; display: none; }
+  .legend { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px;
+    padding: 8px 10px; border-radius: 8px; background: rgba(15,18,22,.82); border: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 22px; height: 0; margin-right: 8px; vertical-align: middle; }
+  .legend .zone { height: 10px; width: 14px; margin: 0 8px 0 4px; border: 1px solid var(--bad);
+    background: repeating-linear-gradient(135deg, rgba(255,90,95,.35) 0 2px, transparent 2px 5px); }
+  /* The decision log always keeps at least 180 px; the tab above it scrolls instead of pushing it away. */
   .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .side > * { flex-shrink: 0; }
+  .side > .tabpane { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .robot { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center; }
+  .robot h2 { grid-column: 1 / -1; }
+  .robot .kv { margin-top: 0; }
+  .card h2 .count { float: right; text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .count .a { color: var(--ok); } .count .r { color: var(--bad); }
   .card h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px;
     color: var(--muted); font-weight: 600; }
   .mode { font-size: 22px; font-weight: 700; padding: 6px 12px; border-radius: 8px;
@@ -41,7 +56,7 @@
   .kv span:nth-child(even) { font-variant-numeric: tabular-nums; }
   textarea, select { width: 100%; background: var(--panel-2); color: var(--text);
     border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; }
-  textarea { height: 64px; resize: vertical; }
+  textarea { height: 76px; resize: vertical; }
   .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
   button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
     border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
@@ -50,7 +65,14 @@
   button.danger { color: var(--bad); border-color: #5a2a2d; }
   button:disabled { opacity: .45; cursor: default; }
   .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
-  .log { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; }
+  .side > .log { flex: 1 1 180px; min-height: 180px; overflow-y: auto; display: flex; flex-direction: column; }
+  button.restore { background: rgba(62,207,142,.12); color: var(--ok); border-color: var(--ok); font-weight: 600; }
+  button[hidden] { display: none; }
+  .status { margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: var(--panel-2);
+    border: 1px solid var(--line); font-size: 13px; }
+  .status .dot { margin-right: 6px; vertical-align: 1px; }
+  .dot.busy { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
   .entry { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .entry:last-child { border-bottom: 0; }
   .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
@@ -70,7 +92,10 @@
   .hrow { display: grid; grid-template-columns: 64px 1fr 72px; gap: 6px; align-items: center; margin: 2px 0; }
   .hbar { height: 10px; background: var(--accent); border-radius: 3px; min-width: 1px; }
   .hbar.late { background: var(--warn); } .hbar.bad { background: var(--bad); }
-  .evid { max-height: 46vh; overflow-y: auto; font-size: 12.5px; }
+  .evid { font-size: 12.5px; }
+  .evid table:has(th) td:not(:first-child), .evid th { white-space: nowrap; }
+  .evid td:first-child { min-width: 150px; }
+  .evid table:has(th) td:last-child { white-space: normal; }
   .evid table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; }
   .evid th, .evid td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
   .evid th { color: var(--muted); font-weight: 600; }
@@ -93,9 +118,15 @@
   <div class="stage">
     <canvas id="cell"></canvas>
     <div class="banner" id="banner"></div>
+    <div class="legend">
+      <span><i style="border-top:2px dashed var(--ok)"></i>approved move being executed</span>
+      <span><i style="border-top:2px solid var(--accent)"></i>actual path (QNX telemetry)</span>
+      <span><i style="border-top:2px dashed var(--bad)"></i>rejected proposal ✕ + reason</span>
+      <span><i class="zone"></i>operator zone (keep-out)</span>
+    </div>
   </div>
   <div class="side">
-    <div class="card">
+    <div class="card robot">
       <h2>Robot (from QNX)</h2>
       <span class="mode UNKNOWN" id="mode">—</span>
       <div class="kv">
@@ -108,8 +139,8 @@
     </div>
     <div class="tabs">
       <button class="on" data-tab="mission">Mission</button>
-      <button data-tab="faults">Faults (M4)</button>
-      <button data-tab="evidence">Evidence (M4)</button>
+      <button data-tab="faults">Fault injection</button>
+      <button data-tab="evidence">Evidence</button>
     </div>
     <div class="card tabpane" id="tab-mission">
       <h2>Mission</h2>
@@ -121,9 +152,11 @@
       <div class="row">
         <button class="primary" id="run">Run task</button>
         <button id="stop">Stop</button>
-        <button class="danger" id="hb">Kill AI heartbeat</button>
         <button id="reset">Reset</button>
+        <button class="restore" id="hb" hidden>Restore AI heartbeat</button>
       </div>
+      <div class="note" id="hbNote" hidden>The AI heartbeat is off, so QNX keeps the robot stopped. Restore it, then press Reset.</div>
+      <div class="status" id="mStatus"></div>
     </div>
     <div class="card tabpane" id="tab-faults" hidden>
       <h2>Inject a fault on the live system</h2>
@@ -145,18 +178,19 @@
         </select>
         <button class="danger" id="load">Run 6 s</button>
       </div>
-      <div class="note">After a fault the robot should brake and stop; press Reset (with the AI heartbeat on) to continue.</div>
+      <div class="status" id="fStatus"><span class="dot"></span>Ready · one fault at a time</div>
+      <div class="note">After a fault the robot brakes and stops. Results appear here and in Decisions; then use Reset on the Mission tab.</div>
       <h2 style="margin-top:12px">QNX control loop (1 ms), live from interlock_ctl
         <button id="statsReset" style="float:right;padding:1px 8px;font-size:11px">reset</button></h2>
       <div class="meta" id="loopSummary">waiting for QNX…</div>
       <div class="hist" id="hist"></div>
     </div>
     <div class="card tabpane evid" id="tab-evidence" hidden>
-      <h2>Recorded M4 results (results/)</h2>
+      <h2>Recorded test results on QNX (results/)</h2>
       <div id="evidence">loading…</div>
     </div>
     <div class="card log" id="log">
-      <h2>Decisions</h2>
+      <h2>Decisions <span class="count"><span class="a" id="nAcc">0 accepted</span> · <span class="r" id="nRej">0 rejected</span></span></h2>
     </div>
   </div>
 </main>
@@ -166,6 +200,9 @@ const $ = (id) => document.getElementById(id);
 const canvas = $("cell"), ctx = canvas.getContext("2d");
 let scene = null, tel = null, lastTel = 0, hbOn = false;
 const trail = [];            // recent positions reported by QNX
+const counts = { acc: 0, rej: 0 };   // QNX verdicts seen since the page was opened
+// Mission progress, rebuilt from the server's events (task -> plan -> decisions -> done).
+const M = { running: false, phase: "", planner: "", planned: 0, step: 0, label: "", t0: 0, last: "" };
 const ghosts = [];           // proposals: {from, to, ok, label, t}
 const ARM_BASE = [0, -0.68], LINK = 0.64;
 
@@ -228,7 +265,7 @@ function draw() {
   // workspace
   ctx.lineWidth = 2 * d; box(v, scene.workspace, "rgba(76,194,255,0.04)", "#3a4a5c");
   const [wx0, wy0] = v.p(scene.workspace.min[0], scene.workspace.max[1]);
-  text(v, "WORKSPACE", wx0 + 6 * d, wy0 + 16 * d, "#5d6b7b", 11);
+  text(v, "WORKSPACE", wx0 + 6 * d, wy0 + 16 * d, "#7c8a9a", 11);
 
   // operator zone (hatched)
   const [zx0, zy0, zx1, zy1] = box(v, scene.operator_zone, "rgba(255,90,95,0.10)", "#ff5a5f");
@@ -247,7 +284,7 @@ function draw() {
   }
 
   // proposals: rejected = red dashed with a cross; accepted = brief green
-  const now = performance.now();
+  const now = performance.now(), stacked = {};   // stack labels of rejections at the same target
   for (let i = ghosts.length - 1; i >= 0; i--) {
     const g = ghosts[i], age = (now - g.t) / 1000, life = g.ok ? 2.5 : 15;
     if (age > life) { ghosts.splice(i, 1); continue; }
@@ -257,7 +294,8 @@ function draw() {
     const [x, y] = v.p(g.to[0], g.to[1]), k = 6 * d;
     ctx.strokeStyle = `rgba(255,90,95,${a})`; ctx.lineWidth = 2.5 * d; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke();
-    text(v, g.short, x + 9 * d, y - 8 * d, `rgba(255,140,140,${a})`, 11);
+    const key = g.to.map((c) => c.toFixed(2)).join(), n = stacked[key] = (stacked[key] || 0) + 1;
+    text(v, g.short, x + 9 * d, y - 8 * d - (n - 1) * 14 * d, `rgba(255,140,140,${a})`, 11);
   }
 
   if (tel) {
@@ -280,9 +318,9 @@ function draw() {
     const col = { NORMAL: "#3ecf8e", BRAKING: "#ffb020", SAFE_STOP: "#ff5a5f" }[tel.mode] || "#8a93a0";
     const [tx, ty] = v.p(T[0], T[1]);
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, (7 + 12 * T[2]) * d, 0, 7); ctx.fill();
-    text(v, `z ${T[2].toFixed(2)} m`, tx + 14 * d, ty + 4 * d, "#c3ccd6", 11);
+    text(v, `z ${T[2].toFixed(2)} m`, tx - 14 * d, ty + 4 * d, "#c3ccd6", 11, "right");
     const [bx, by] = v.p(B[0], B[1]);
-    text(v, "robot base", bx, by + 22 * d, "#5d6b7b", 11, "center");
+    text(v, "robot base", bx, by + 22 * d, "#7c8a9a", 11, "center");
   }
 
   if (!tel || performance.now() - lastTel > 1500) {
@@ -319,8 +357,11 @@ function onEvent(ev) {
       } else b.style.display = "none";
       break;
     }
-    case "task": log(`<span class="pill info">TASK</span>${esc(ev.task)} <span class="meta">· planner: ${esc(ev.planner)}</span>`); break;
+    case "task":
+      Object.assign(M, { running: true, phase: "planning", planner: ev.planner, planned: 0, step: 0, label: "", t0: performance.now() });
+      log(`<span class="pill info">TASK</span>${esc(ev.task)} <span class="meta">· planner: ${esc(ev.planner)}</span>`); break;
     case "plan": {
+      Object.assign(M, { phase: "moving", planned: ev.moves.length, step: 0 });
       const meta = ev.meta && ev.meta.model ? ` · ${esc(ev.meta.model)}, ${ev.meta.output_tokens} output tokens` +
         (ev.meta.seconds ? `, ${ev.meta.seconds} s` : "") : "";
       log(`<span class="pill info">${ev.replan ? "RE-PLAN" : "PLAN"}</span>${esc(ev.summary)} <span class="meta">· ${ev.moves.length} moves${meta}</span>`);
@@ -328,6 +369,9 @@ function onEvent(ev) {
     }
     case "decision": {
       const ok = ev.verdict === "ACCEPT", m = ev.move;
+      counts[ok ? "acc" : "rej"]++;
+      if (ok) { M.step++; M.label = m.label; } else if (M.running) { M.phase = "replanning"; M.label = m.label; }
+      $("nAcc").textContent = `${counts.acc} accepted`; $("nRej").textContent = `${counts.rej} rejected`;
       const why = (REASON[ev.verdict] || (() => ev.verdict))(ev.measured, ev.limit);
       ghosts.push({ from: ev.from, to: m.target, ok, t: performance.now(), short: ev.verdict.replace("REJECT_", "") });
       log(`<span class="pill ${ok ? "ok" : "bad"}">${ok ? "ACCEPT" : "REJECT"}</span><b>${esc(m.label)}</b> → (${fmt(m.target)}) in ${m.duration_ms} ms<br>` +
@@ -336,16 +380,51 @@ function onEvent(ev) {
       break;
     }
     case "arrival": if (ev.outcome !== "arrived") log(`<span class="pill warn">STOPPED</span>robot ${esc(ev.outcome)} at (${fmt(ev.position)})`); break;
-    case "reset": log(`<span class="pill ${ev.verdict === "ACCEPT" ? "ok" : "bad"}">RESET</span>${esc(ev.verdict)} · mode ${esc(ev.mode)}`); break;
+    case "reset": {
+      const why = { ACCEPT: "robot ready", REJECT_SAFE_STATE: hbOn ? "refused: QNX still sees a fault, try again in a moment"
+                      : "refused: the AI heartbeat is off. Press Restore AI heartbeat first",
+                    REJECT_UNAVAILABLE: "refused: the validator is not running. Press Restart validator (Fault injection tab) first",
+                    REJECT_SESSION: "refused: another planner session owns the robot",
+                    TIMEOUT: "QNX did not answer. Is the target running?" }[ev.verdict] || ev.verdict;
+      log(`<span class="pill ${ev.verdict === "ACCEPT" ? "ok" : "bad"}">RESET</span>${esc(why)} <span class="meta">· ${esc(ev.verdict)}, mode ${esc(ev.mode)}</span>`);
+      break;
+    }
     case "log": log(`<span class="pill info">INFO</span>${esc(ev.text)}`); break;
     case "error": log(`<span class="pill bad">ERROR</span>${esc(ev.text)}`); break;
     case "fault": log(`<span class="pill warn">FAULT</span>${esc(FAULT_NAME[ev.fault] || ev.fault)}` +
                       `${ev.params && ev.params.priority ? " at priority " + esc(ev.params.priority) : ""}`); break;
-    case "fault_result": log(`<span class="pill ${ev.reaction_ms !== undefined ? "ok" : "info"}">RESULT</span>${esc(ev.text)}`); break;
+    case "fault_result":
+      log(`<span class="pill ${ev.reaction_ms !== undefined ? "ok" : "info"}">RESULT</span>${esc(ev.text)}`);
+      // Some faults report twice (reaction, then outcome): unlock shortly after the last one.
+      clearTimeout(faultTimer); faultTimer = setTimeout(() => setFaultBusy(false, ev.text), 1200);
+      $("fStatus").innerHTML = `<span class="dot busy"></span>${esc(ev.text)}`;
+      break;
     case "qnxstats": renderHist(ev); break;
-    case "done": log(`<span class="pill ${ev.result === "completed" ? "ok" : "warn"}">DONE</span>${esc(ev.result)} ` +
+    case "done":
+      Object.assign(M, { running: false, last: `${ev.result} (${ev.accepted} accepted, ${ev.rejected} rejected)` });
+      log(`<span class="pill ${ev.result === "completed" ? "ok" : "warn"}">DONE</span>${esc(ev.result)} ` +
                      `<span class="meta">· ${ev.accepted} accepted, ${ev.rejected} rejected, ${ev.replans} re-plans${ev.seconds ? ", " + ev.seconds + " s" : ""}</span>`); break;
   }
+}
+
+let faultTimer = null;
+function setFaultBusy(on, text) {
+  document.querySelectorAll("[data-fault], #load").forEach((b) => b.disabled = on);
+  $("fStatus").innerHTML = on ? `<span class="dot busy"></span>Running: ${esc(text)}… other faults wait until it ends`
+                              : `<span class="dot ok"></span>Ready${text ? " · last result: " + esc(text) : ""}`;
+}
+
+function renderMission() {
+  const secs = Math.round((performance.now() - M.t0) / 1000);
+  const slow = M.planner === "ollama" ? " (local AI on the CPU: 20–60 s)" : "";
+  let h;
+  if (!M.running) h = `<span class="dot"></span>Idle · ${M.last ? "last mission: " + esc(M.last) : "press Run task to start"}`;
+  else if (M.phase === "planning") h = `<span class="dot busy"></span>AI is planning the moves… ${secs} s<span class="meta">${slow}</span>`;
+  else if (M.phase === "replanning") h = `<span class="dot busy"></span>QNX rejected “${esc(M.label)}”: the planner is re-planning… ${secs} s`;
+  else h = `<span class="dot busy"></span>Running · move ${M.step} of ${M.planned}${M.label ? " (" + esc(M.label) + ")" : ""} · ${secs} s`;
+  $("mStatus").innerHTML = h;
+  $("run").disabled = M.running; $("stop").disabled = !M.running;
+  $("run").title = M.running ? "A mission is running. Press Stop first." : "";
 }
 
 const FAULT_NAME = { ai_silent: "AI goes silent", kill_validator: "validator killed", restart_validator: "validator restart",
@@ -388,7 +467,8 @@ async function renderEvidence() {
   if (e.load) h += `<h3>CPU hog at each QNX priority (2 threads, 8 s)</h3><table>` +
     row(["load prio", "loop worst", "cmd timeouts", "heartbeats acked", "robot after"], true) +
     e.load.map((r) => row([esc(r.level), r.loop_max_us ? (r.loop_max_us / 1000).toFixed(1) + " ms" : "—", esc(r.cmd_timeouts),
-                           `${esc(r.heartbeats_acked)}/${esc(r.heartbeats_sent)}`, `${esc(r.mode_after)} (${esc(r.fault_after)})`])).join("") +
+                           `${esc(r.heartbeats_acked)}/${esc(r.heartbeats_sent)}`,
+                           `${esc(r.mode_after)}<br><span class="meta">${esc(String(r.fault_after).replace(/_/g, " ").toLowerCase())}</span>`])).join("") +
     `</table><div class="note">Reference priorities: watchdog 60, controller 50, validator 40, gateway 30, network stack 21.</div>`;
   if (e.coldstart) h += `<h3>Cold start</h3><table>` + row(["", "first command median / max"], true) +
     Object.entries(e.coldstart).filter(([k]) => k !== "date").map(([k, v]) => {
@@ -402,7 +482,10 @@ function tick() {
   const fresh = tel && performance.now() - lastTel < 1500;
   $("telDot").className = "dot " + (fresh ? "ok" : "bad");
   $("hbDot").className = "dot " + (hbOn ? "ok" : "bad");
-  $("hb").textContent = hbOn ? "Kill AI heartbeat" : "Restore AI heartbeat";
+  // Stopping the heartbeat is the "AI goes silent" fault (which also times the reaction);
+  // here we only offer the way back.
+  $("hb").hidden = hbOn; $("hbNote").hidden = hbOn;
+  renderMission();
 }
 
 async function post(path, body) {
@@ -415,6 +498,7 @@ async function init() {
   $("target").textContent = `QNX target ${scene.qnx_host}`;
   $("task").value = scene.default_task;
   hbOn = scene.heartbeat;
+  if (scene.running) Object.assign(M, { running: true, phase: "moving", t0: performance.now() });
   const sel = $("planner");
   for (const [name, info] of Object.entries(scene.planners)) {
     const o = document.createElement("option");
@@ -428,7 +512,7 @@ async function init() {
 
   $("run").onclick = async () => { const r = await post("/api/run", { task: $("task").value, planner: sel.value }); if (!r.ok) log(`<span class="pill bad">ERROR</span>${esc(r.error)}`); };
   $("stop").onclick = () => post("/api/stop");
-  $("hb").onclick = async () => { const r = await post("/api/heartbeat", { on: !hbOn }); hbOn = r.heartbeat; tick(); };
+  $("hb").onclick = async () => { const r = await post("/api/heartbeat", { on: true }); hbOn = r.heartbeat; tick(); };
   $("reset").onclick = () => post("/api/reset");
 
   // tabs
@@ -439,8 +523,11 @@ async function init() {
   });
   // fault injection (M4, live)
   const fault = async (kind, params) => {
+    setFaultBusy(true, FAULT_NAME[kind] + (params && params.priority ? ` at priority ${params.priority}` : ""));
+    clearTimeout(faultTimer);
+    faultTimer = setTimeout(() => setFaultBusy(false), 20000);   // never stay locked if a result is lost
     const r = await post("/api/fault", { kind, params: params || {} });
-    if (!r.ok) log(`<span class="pill bad">ERROR</span>${esc(r.error)}`);
+    if (!r.ok) { clearTimeout(faultTimer); setFaultBusy(false, r.error); log(`<span class="pill bad">ERROR</span>${esc(r.error)}`); }
   };
   document.querySelectorAll("[data-fault]").forEach((b) => b.onclick = () =>
     fault(b.dataset.fault, b.dataset.count ? { count: +b.dataset.count } : {}));

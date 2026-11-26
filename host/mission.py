@@ -117,6 +117,28 @@ class Mission:
             time.sleep(0.01)
         return "cancelled" if self.cancel.is_set() else "timeout"
 
+    def _ask_planner(self, fn, *args) -> Optional[Plan]:
+        """Run a planner call (a local model can take minutes) so that Stop takes
+        effect at once. Returns None if cancelled; the abandoned call finishes in
+        the background and its answer is discarded, so nothing it plans can move
+        the robot."""
+        box = {}
+
+        def work():
+            try:
+                box["plan"] = fn(*args)
+            except Exception as e:   # re-raised in the mission thread
+                box["error"] = e
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        while worker.is_alive():
+            if self.cancel.wait(0.1):
+                return None
+        if "error" in box:
+            raise box["error"]
+        return box["plan"]
+
     # -------------------------------------------------------------- main loop
     def run(self, planner, task: str) -> dict:
         t0 = time.monotonic()
@@ -128,10 +150,15 @@ class Mission:
             return stats
 
         try:
-            plan: Plan = planner.plan(task, self._position())
+            plan = self._ask_planner(planner.plan, task, self._position())
         except Exception as e:  # planner (e.g. network / model) failure: nothing moves
             stats["result"] = f"planner error: {e}"
             self.emit("error", {"text": stats["result"]})
+            self.emit("done", stats)
+            return stats
+        if plan is None:
+            stats["result"] = "cancelled while the planner was thinking"
+            stats["seconds"] = round(time.monotonic() - t0, 1)
             self.emit("done", stats)
             return stats
         self.emit("plan", {"summary": plan.summary, "moves": [m.as_dict() for m in plan.moves],
@@ -180,10 +207,13 @@ class Mission:
                 break
             rej = Rejection(move, r.verdict, r.measured, r.limit, self._position(), queue)
             try:
-                plan = planner.replan(task, rej)
+                plan = self._ask_planner(planner.replan, task, rej)
             except Exception as e:
                 stats["result"] = f"planner error: {e}"
                 self.emit("error", {"text": stats["result"]})
+                break
+            if plan is None:
+                stats["result"] = "cancelled while the planner was re-planning"
                 break
             stats["replans"] += 1
             if not plan.moves:
