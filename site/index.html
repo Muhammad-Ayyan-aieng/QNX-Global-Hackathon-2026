@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interlock RT · Try it</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%230f1216%22/%3E%3Cpath d=%22M9 16l5 5 9-11%22 stroke=%22%233ecf8e%22 stroke-width=%224%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
+<meta name="description" content="Interlock RT: an independent real-time safety supervisor for AI-driven robots on QNX 8.0. Replay real recordings from QNX, or try the safety rules in your browser.">
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --line: #2a313b;
+    --text: #e6e9ee; --muted: #8a93a0; --accent: #4cc2ff;
+    --ok: #3ecf8e; --warn: #ffb020; --bad: #ff5a5f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; flex-shrink: 0; flex-wrap: wrap;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header a.btn { text-decoration: none; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 13px; }
+  header a.btn:hover { border-color: var(--accent); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(400px, 34vw, 560px); gap: 12px; padding: 12px;
+    flex: 1; min-height: 0; }
+  .stage { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; min-height: 300px; }
+  .canvas-wrap { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage.pick canvas { cursor: crosshair; }
+  .banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+    padding: 6px 14px; border-radius: 999px; font-weight: 600; display: none; }
+  .source { position: absolute; left: 12px; top: 12px; padding: 6px 12px; border-radius: 8px; font-size: 12.5px;
+    background: rgba(15,18,22,.88); border: 1px solid var(--line); max-width: 46%; }
+  .source b { color: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 12px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); flex-shrink: 0; }
+  .legend span { white-space: nowrap; }
+  .legend i { display: inline-block; width: 22px; height: 0; margin-right: 6px; vertical-align: middle; }
+  .legend .zone { height: 10px; width: 14px; margin: 0 6px 0 4px; border: 1px solid var(--bad);
+    background: repeating-linear-gradient(135deg, rgba(255,90,95,.35) 0 2px, transparent 2px 5px); }
+  .legend .person { height: 10px; width: 14px; margin: 0 6px 0 4px; background: var(--warn); border-radius: 3px; }
+  .side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .side > * { flex-shrink: 0; }
+  .side > .tabpane { flex: 0 1 auto; min-height: 140px; overflow-y: auto; overflow-x: hidden; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  .robot-head { display: flex; align-items: center; gap: 8px 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .robot-head h2 { margin: 0; flex: 1; white-space: nowrap; }
+  .mode { font-size: 18px; font-weight: 700; padding: 3px 12px; border-radius: 8px; background: var(--panel-2); }
+  .mode.NORMAL { color: var(--ok); } .mode.BRAKING { color: var(--warn); }
+  .mode.SAFE_STOP { color: var(--bad); } .mode.UNKNOWN { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px 12px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { font-variant-numeric: tabular-nums; }
+  .kv .wide { grid-column: span 3; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; border-radius: 6px 6px 0 0; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  .tabpane[hidden] { display: none; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #04121c; border-color: var(--accent); font-weight: 600; }
+  button.on { border-color: var(--warn); color: var(--warn); }
+  .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .honest { font-size: 12.5px; padding: 8px 10px; border-radius: 8px; background: rgba(76,194,255,.07);
+    border: 1px solid rgba(76,194,255,.3); margin-bottom: 10px; }
+  .sessions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .sessions button { text-align: left; padding: 7px 10px; font-size: 13px; }
+  .sessions button.cur { border-color: var(--accent); color: var(--accent); }
+  .about { font-size: 13px; margin-top: 10px; color: #c9d0d8; }
+  .player { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .player input[type=range] { flex: 1; accent-color: var(--accent); }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; min-width: 88px; text-align: right; }
+  select, input[type=number] { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; font: inherit; }
+  .field { display: grid; grid-template-columns: 110px 1fr 70px; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
+  .field input[type=range] { accent-color: var(--accent); width: 100%; }
+  .field output { font-variant-numeric: tabular-nums; text-align: right; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .examples button { padding: 4px 10px; font-size: 12.5px; }
+  .verdict { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
+  .verdict b.ok { color: var(--ok); } .verdict b.bad { color: var(--bad); }
+  .verdict .math { color: var(--muted); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .status { margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
+  .side > .log { flex: 1 1 140px; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; padding-top: 0; }
+  .log h2 { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 12px 0 8px; margin: 0; }
+  .log h2 .count { float: right; text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .count .a { color: var(--ok); } .count .r { color: var(--bad); }
+  .entry { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; }
+  .pill.ok { background: rgba(62,207,142,.15); color: var(--ok); }
+  .pill.bad { background: rgba(255,90,95,.15); color: var(--bad); }
+  .pill.info { background: rgba(76,194,255,.15); color: var(--accent); }
+  .pill.warn { background: rgba(255,176,32,.15); color: var(--warn); }
+  .meta { color: var(--muted); font-size: 12px; }
+  .hist { margin-top: 6px; font-size: 12px; }
+  .hrow { display: grid; grid-template-columns: 64px 1fr 60px; gap: 6px; align-items: center; margin: 1px 0; }
+  .hbar { height: 9px; background: var(--accent); border-radius: 3px; min-width: 1px; }
+  .hbar.late { background: var(--warn); } .hbar.bad { background: var(--bad); }
+  .evid { font-size: 12.5px; }
+  .evid table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; }
+  .evid th, .evid td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .evid th { color: var(--muted); font-weight: 600; }
+  .evid td:first-child { width: 42%; }
+  .evid td:not(:first-child):not(:last-child) { white-space: nowrap; }
+  .evid h3 { font-size: 12px; margin: 10px 0 2px; }
+  .side, .side > * { min-width: 0; }
+  .tabs button { min-width: 0; padding: 7px 6px; }
+  .player input[type=range] { min-width: 0; }
+  @media (max-width: 900px) {
+    body { overflow-x: hidden; overflow-y: auto; height: auto; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    .kv { grid-template-columns: auto minmax(0, 1fr); }
+    .kv .wide { grid-column: span 1; }
+    .player { flex-wrap: wrap; }
+    .sessions { grid-template-columns: minmax(0, 1fr); }
+    .stage { height: 85vw; }
+    .side > .tabpane { overflow: visible; }
+    .source { max-width: 70%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Interlock RT</h1>
+  <span class="sub">An independent real-time safety supervisor for AI-driven robots on QNX 8.0 · <i>Let AI think. Let Interlock verify.</i></span>
+  <span class="spacer"></span>
+  <a class="btn" href="https://youtu.be/z8XdlXNV1Dk" target="_blank" rel="noopener">▶ Demo video</a>
+  <a class="btn" href="https://github.com/Muhammad-Ayyan-aieng/QNX-Global-Hackathon-2026" target="_blank" rel="noopener">Source on GitHub</a>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <div class="canvas-wrap">
+      <canvas id="cell"></canvas>
+      <div class="source" id="source">loading…</div>
+      <div class="banner" id="banner"></div>
+    </div>
+    <div class="legend">
+      <span><i style="border-top:2px dashed var(--ok)"></i>approved move being executed</span>
+      <span><i style="border-top:2px solid var(--accent)"></i>actual path</span>
+      <span><i style="border-top:2px dashed var(--bad)"></i>rejected proposal ✕ + reason</span>
+      <span><i class="zone"></i>operator zone (keep-out)</span>
+      <span><i class="person"></i>person, and the distance kept at this speed</span>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card robot">
+      <div class="robot-head">
+        <h2 id="robotTitle">Robot</h2>
+        <span class="mode UNKNOWN" id="mode">—</span>
+        <button id="pReset" hidden>Reset</button>
+      </div>
+      <div class="kv">
+        <span>Last fault</span><span id="fault">—</span>
+        <span>Speed</span><span id="speed">—</span>
+        <span>Position</span><span id="pos">—</span>
+        <span>Moves</span><span id="moves">—</span>
+        <span>Person</span><span class="wide" id="person">—</span>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="on" data-tab="replay">Replay from QNX</button>
+      <button data-tab="play">Try the rules</button>
+      <button data-tab="evidence">Evidence</button>
+    </div>
+
+    <div class="card tabpane" id="tab-replay">
+      <div class="honest">These are <b>real recordings</b> of Interlock Studio driving the system on <b>QNX 8.0</b> (QEMU/KVM on a laptop), recorded <span id="recDate"></span>. Every robot position, verdict and timing here came from QNX; nothing is simulated.</div>
+      <div class="sessions" id="sessions"></div>
+      <div class="about" id="about"></div>
+      <div class="player">
+        <button id="playBtn" class="primary" style="min-width:74px">▶ Play</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="time">
+        <select id="rate" aria-label="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <span class="time" id="time">0.0 / 0.0 s</span>
+      </div>
+      <div class="status" id="rStatus">Pick a recording.</div>
+      <details id="loopBox" style="margin-top:10px" hidden>
+        <summary class="meta" style="cursor:pointer">QNX control loop (1 ms) as recorded</summary>
+        <div class="meta" id="loopSummary"></div>
+        <div class="hist" id="hist"></div>
+      </details>
+    </div>
+
+    <div class="card tabpane" id="tab-play" hidden>
+      <div class="honest"><b>The same safety rules in your browser.</b> Click the map to pick a target, then propose the move. The rules are a line-by-line port of the C code that runs on QNX, checked identical on 20,000 random proposals (<a href="https://github.com/Muhammad-Ayyan-aieng/QNX-Global-Hackathon-2026/tree/main/site/verify" target="_blank" rel="noopener">how</a>). Motion and braking are simulated in the browser; no QNX timing here.</div>
+      <div class="field"><label for="dur">Duration</label><input type="range" id="dur" min="20" max="6000" step="10" value="2000"><output id="durOut">2000 ms</output></div>
+      <div class="field"><label for="zz">Height z</label><input type="range" id="zz" min="-0.1" max="0.9" step="0.01" value="0.3"><output id="zOut">0.30 m</output></div>
+      <div class="field"><span>Target</span><span id="tgtOut" class="meta">click the map</span><span></span></div>
+      <div class="row">
+        <button class="primary" id="propose" disabled>Propose move</button>
+        <button id="placePerson">Place a person</button>
+        <button id="clearPerson" disabled>Remove person</button>
+      </div>
+      <div class="examples" id="examples"></div>
+      <div class="verdict" id="verdict">The AI only proposes a target and a duration. Interlock derives the speed and acceleration itself and checks every rule.</div>
+    </div>
+
+    <div class="card tabpane evid" id="tab-evidence" hidden>
+      <h2>Measured on QNX 8.0 (raw results in the repository)</h2>
+      <div id="evidence">loading…</div>
+    </div>
+
+    <div class="card log" id="log">
+      <h2>Decisions <span class="count"><span class="a" id="nAcc">0 accepted</span> · <span class="r" id="nRej">0 rejected</span></span></h2>
+    </div>
+  </div>
+</main>
+<script src="rules.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const R = window.InterlockRules;
+const canvas = $("cell"), ctx = canvas.getContext("2d");
+const ARM_BASE = [0, -0.68], LINK = 0.64;
+let DATA = null, scene = null, mode = "replay";
+let tel = null, telAt = 0, trail = [], ghosts = [], counts = { acc: 0, rej: 0 };
+let target = null;   // playground target marker
+
+const REASON = {
+  ACCEPT: (m) => `approved · peak ${m.toFixed(2)} m/s`,
+  REJECT_VELOCITY: (m, l) => `too fast: ${m.toFixed(2)} m/s (limit ${l.toFixed(2)})`,
+  REJECT_ACCEL: (m, l) => `too abrupt: ${m.toFixed(2)} m/s² (limit ${l.toFixed(2)})`,
+  REJECT_WORKSPACE: (m) => `outside the workspace by ${m.toFixed(3)} m`,
+  REJECT_KEEPOUT: () => `path enters the operator zone`,
+  REJECT_DURATION: (m, l) => `duration ${m.toFixed(0)} ms out of range (bound ${l.toFixed(0)} ms)`,
+  REJECT_STALE: (m, l) => `arrived ${m.toFixed(0)} ms late (limit ${l.toFixed(0)} ms)`,
+  REJECT_SEQUENCE: () => `replayed or out of order`,
+  REJECT_CRC: () => `corrupted in transit`,
+  REJECT_MALFORMED: () => `malformed message`,
+  REJECT_BUSY: () => `robot still executing the previous move`,
+  REJECT_SAFE_STATE: () => `robot is in its safe state — reset needed`,
+  REJECT_UNAVAILABLE: () => `a safety process is unreachable — failed closed`,
+  REJECT_SESSION: () => `not from the planner session that owns the robot`,
+  REJECT_PERSON: (m) => `path comes within ${m.toFixed(2)} m of a person (the stopping distance kept at this speed)`,
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (p) => p.map((x) => x.toFixed(3)).join(", ");
+
+// ------------------------------------------------------------------ drawing (as in Interlock Studio)
+function view() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  const W = canvas.width, H = canvas.height, wx = [-0.62, 0.62], wy = [-0.78, 0.62];
+  const s = Math.min(W / (wx[1] - wx[0]), H / (wy[1] - wy[0]));
+  const ox = (W - s * (wx[1] - wx[0])) / 2, oy = (H - s * (wy[1] - wy[0])) / 2;
+  return { s, dpr, W, H, p: (x, y) => [ox + (x - wx[0]) * s, H - oy - (y - wy[0]) * s],
+           inv: (px, py) => [(px - ox) / s + wx[0], (H - oy - py) / s + wy[0]] };
+}
+function box(v, b, fill, stroke) {
+  const [x0, y0] = v.p(b.min[0], b.max[1]), [x1, y1] = v.p(b.max[0], b.min[1]);
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+  return [x0, y0, x1, y1];
+}
+function line(v, a, b, color, width, dash) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width * v.dpr; ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.moveTo(...v.p(a[0], a[1])); ctx.lineTo(...v.p(b[0], b[1])); ctx.stroke(); ctx.restore();
+}
+function text(v, str, x, y, color, size, align) {
+  ctx.fillStyle = color; ctx.font = `${(size || 12) * v.dpr}px system-ui, sans-serif`;
+  ctx.textAlign = align || "left"; ctx.fillText(str, x, y);
+}
+function draw() {
+  const v = view(), d = v.dpr;
+  ctx.clearRect(0, 0, v.W, v.H);
+  if (scene) {
+    ctx.strokeStyle = "#1d232b"; ctx.lineWidth = 1;
+    for (let g = -0.6; g <= 0.61; g += 0.1) {
+      ctx.beginPath(); ctx.moveTo(...v.p(g, -0.78)); ctx.lineTo(...v.p(g, 0.62)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...v.p(-0.62, g)); ctx.lineTo(...v.p(0.62, g)); ctx.stroke();
+    }
+    ctx.lineWidth = 2 * d; box(v, scene.workspace, "rgba(76,194,255,0.04)", "#3a4a5c");
+    const [wx0, wy0] = v.p(scene.workspace.min[0], scene.workspace.max[1]);
+    text(v, "WORKSPACE", wx0 + 6 * d, wy0 + 16 * d, "#7c8a9a", 11);
+    const [zx0, zy0, zx1, zy1] = box(v, scene.operator_zone, "rgba(255,90,95,0.10)", "#ff5a5f");
+    ctx.save(); ctx.beginPath(); ctx.rect(zx0, zy0, zx1 - zx0, zy1 - zy0); ctx.clip();
+    ctx.strokeStyle = "rgba(255,90,95,0.25)"; ctx.lineWidth = d;
+    for (let k = -400 * d; k < 800 * d; k += 10 * d) { ctx.beginPath(); ctx.moveTo(zx0 + k, zy0); ctx.lineTo(zx0 + k - (zy1 - zy0), zy1); ctx.stroke(); }
+    ctx.restore();
+    text(v, "OPERATOR ZONE", (zx0 + zx1) / 2, zy0 - 6 * d, "#ff5a5f", 11, "center");
+    for (const [name, p] of Object.entries(scene.locations)) {
+      const [x, y] = v.p(p[0], p[1]);
+      ctx.fillStyle = "#8a93a0"; ctx.beginPath();
+      ctx.moveTo(x, y - 5 * d); ctx.lineTo(x + 5 * d, y); ctx.lineTo(x, y + 5 * d); ctx.lineTo(x - 5 * d, y); ctx.fill();
+      text(v, name.replace("_", " "), x, y + 18 * d, "#8a93a0", 11, "center");
+    }
+    const now = clock(), stacked = {};
+    for (let i = ghosts.length - 1; i >= 0; i--) {
+      const g = ghosts[i], age = now - g.t, life = g.ok ? 2.5 : 12;
+      if (age > life || age < 0) { if (age > life) ghosts.splice(i, 1); continue; }
+      const a = Math.max(0, 1 - age / life);
+      if (g.ok) { line(v, g.from, g.to, `rgba(62,207,142,${0.6 * a})`, 3, []); continue; }
+      line(v, g.from, g.to, `rgba(255,90,95,${0.85 * a})`, 2, [6 * d, 5 * d]);
+      const [x, y] = v.p(g.to[0], g.to[1]), k = 6 * d;
+      ctx.strokeStyle = `rgba(255,90,95,${a})`; ctx.lineWidth = 2.5 * d; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke();
+      const key = g.to.map((c) => c.toFixed(2)).join(), n = stacked[key] = (stacked[key] || 0) + 1;
+      text(v, g.short, x + 9 * d, y - 8 * d - (n - 1) * 14 * d, `rgba(255,140,140,${a})`, 11);
+    }
+    if (tel && tel.person) {
+      const [x0, y0, x1, y1] = tel.person, S = tel.separation || 0;
+      ctx.save(); ctx.setLineDash([6 * d, 4 * d]); ctx.lineWidth = 1.5 * d;
+      box(v, { min: [x0 - S, y0 - S], max: [x1 + S, y1 + S] }, "rgba(255,176,32,0.07)", "rgba(255,176,32,0.8)");
+      ctx.restore();
+      box(v, { min: [x0, y0], max: [x1, y1] }, "rgba(255,176,32,0.85)", null);
+      const [hx, hy] = v.p((x0 + x1) / 2, (y0 + y1) / 2);
+      ctx.fillStyle = "#171b21"; ctx.beginPath(); ctx.arc(hx, hy, 5 * d, 0, 7); ctx.fill();
+      const [lx, ly] = v.p(x0 - S, y0 - S);
+      text(v, `PERSON · keeps ${S.toFixed(2)} m`, lx, ly + 14 * d, "#ffb020", 11);
+    }
+    if (mode === "play" && target) {
+      const [x, y] = v.p(target[0], target[1]);
+      ctx.strokeStyle = "#4cc2ff"; ctx.lineWidth = 2 * d; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(x, y, 9 * d, 0, 7); ctx.moveTo(x - 14 * d, y); ctx.lineTo(x + 14 * d, y);
+      ctx.moveTo(x, y - 14 * d); ctx.lineTo(x, y + 14 * d); ctx.stroke();
+      if (tel) line(v, tel.position, target, "rgba(76,194,255,0.5)", 1.5, [3 * d, 4 * d]);
+    }
+    if (tel) {
+      line(v, tel.segment_start, tel.segment_end, "rgba(62,207,142,0.55)", 1.5, [4 * d, 4 * d]);
+      if (trail.length > 1) {
+        ctx.strokeStyle = "rgba(76,194,255,0.35)"; ctx.lineWidth = 2 * d; ctx.beginPath();
+        trail.forEach((p, i) => { const q = v.p(p[0], p[1]); i ? ctx.lineTo(...q) : ctx.moveTo(...q); });
+        ctx.stroke();
+      }
+      const T = tel.position, B = ARM_BASE, dx = T[0] - B[0], dy = T[1] - B[1];
+      const dist = Math.min(Math.hypot(dx, dy), 2 * LINK - 1e-6), th = Math.atan2(dy, dx), al = Math.acos(dist / (2 * LINK));
+      const E = [B[0] + LINK * Math.cos(th + al), B[1] + LINK * Math.sin(th + al)];
+      line(v, B, E, "#5d6b7b", 14, []); line(v, E, T, "#7d8b9b", 10, []);
+      for (const j of [B, E]) { const [x, y] = v.p(j[0], j[1]); ctx.fillStyle = "#c3ccd6"; ctx.beginPath(); ctx.arc(x, y, 6 * d, 0, 7); ctx.fill(); }
+      const col = { NORMAL: "#3ecf8e", BRAKING: "#ffb020", SAFE_STOP: "#ff5a5f" }[tel.mode] || "#8a93a0";
+      const [tx, ty] = v.p(T[0], T[1]), zr = Math.max(0, Math.min(0.8, T[2]));
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, (7 + 12 * zr) * d, 0, 7); ctx.fill();
+      text(v, `z ${T[2].toFixed(2)} m`, tx + (12 + 12 * zr) * d, ty - 8 * d, "#c3ccd6", 11, "left");
+      const [bx, by] = v.p(B[0], B[1]);
+      text(v, "robot base", bx, by + 22 * d, "#7c8a9a", 11, "center");
+    }
+    if (mode === "replay" && tel && clock() - telAt > 1.5) {
+      text(v, "NO TELEMETRY FROM QNX", v.W / 2, v.H / 2, "#ff5a5f", 18, "center");
+      text(v, "(as recorded: the QNX telemetry process was starved)", v.W / 2, v.H / 2 + 22 * d, "#ff8a8d", 12, "center");
+    }
+  }
+  if (mode === "play") stepSim();
+  if (mode === "replay") stepReplay();
+  requestAnimationFrame(draw);
+}
+
+// ------------------------------------------------------------------ panel (shared)
+function log(html) {
+  const div = document.createElement("div"); div.className = "entry"; div.innerHTML = html;
+  const b = $("log"); b.insertBefore(div, b.children[1] || null);
+  while (b.children.length > 150) b.removeChild(b.lastChild);
+}
+function clearLog() {
+  const b = $("log"); while (b.children.length > 1) b.removeChild(b.lastChild);
+  counts = { acc: 0, rej: 0 }; showCounts();
+}
+function showCounts() { $("nAcc").textContent = `${counts.acc} accepted`; $("nRej").textContent = `${counts.rej} rejected`; }
+function showTel(t) {
+  $("mode").textContent = t.mode; $("mode").className = "mode " + t.mode;
+  $("fault").textContent = t.fault; $("pos").textContent = fmt(t.position) + " m";
+  $("speed").textContent = t.speed.toFixed(3) + " m/s" + (t.braking ? " (braking)" : t.moving ? " (moving)" : "");
+  $("moves").textContent = t.moves;
+  $("person").textContent = t.person ? `detected · keeps ${(t.separation || 0).toFixed(2)} m away at this speed` : "none";
+  const b = $("banner");
+  if (t.mode === "BRAKING" || t.mode === "SAFE_STOP") {
+    b.style.display = "block"; b.textContent = `${t.mode.replace("_", " ")} · ${t.fault.replace(/_/g, " ")}`;
+    b.style.background = t.mode === "BRAKING" ? "rgba(255,176,32,.18)" : "rgba(255,90,95,.18)";
+    b.style.color = t.mode === "BRAKING" ? "var(--warn)" : "var(--bad)";
+  } else b.style.display = "none";
+}
+function decisionEntry(verdict, m, measured, limit, extra) {
+  const ok = verdict === "ACCEPT";
+  counts[ok ? "acc" : "rej"]++; showCounts();
+  const why = (REASON[verdict] || (() => verdict))(measured, limit);
+  log(`<span class="pill ${ok ? "ok" : "bad"}">${ok ? "ACCEPT" : "REJECT"}</span><b>${esc(m.label)}</b> → (${fmt(m.target)}) in ${m.duration_ms} ms<br>` +
+      `<span class="meta">${esc(why)}${extra || ""}</span>`);
+}
+
+// ------------------------------------------------------------------ replay (real recordings from QNX)
+const RP = { s: null, idx: 0, vt: 0, playing: false, rate: 1, last: 0 };
+const clock = () => (mode === "replay" ? RP.vt : performance.now() / 1000);
+const FAULT_NAME = { ai_silent: "AI goes silent", kill_validator: "validator killed", cpu_load: "CPU hog", stale: "stale command",
+  stranger: "second program", fuzz: "fuzzed packets", person_walk: "a person walks into the path", person_leave: "the person leaves" };
+
+function applyEvent(ev) {
+  switch (ev.type) {
+    case "telemetry":
+      tel = ev; telAt = ev.t; trail.push(ev.position); if (trail.length > 600) trail.shift(); showTel(ev); break;
+    case "task": log(`<span class="pill info">TASK</span>${esc(ev.task)} <span class="meta">· planner: ${esc(ev.planner)}</span>`);
+      $("rStatus").textContent = ev.planner === "ollama" ? "The local AI model is planning (tens of seconds on a laptop CPU)…" : "Mission running…"; break;
+    case "plan": {
+      const meta = ev.meta && ev.meta.model ? ` · ${esc(ev.meta.model)}, ${ev.meta.output_tokens} output tokens${ev.meta.seconds ? `, ${ev.meta.seconds} s` : ""}` : "";
+      log(`<span class="pill info">${ev.replan ? "RE-PLAN" : "PLAN"}</span>${esc(ev.summary)} <span class="meta">· ${ev.moves.length} moves${meta}</span>`); break;
+    }
+    case "decision":
+      ghosts.push({ from: ev.from, to: ev.move.target, ok: ev.verdict === "ACCEPT", t: ev.t, short: ev.verdict.replace("REJECT_", "") });
+      decisionEntry(ev.verdict, ev.move, ev.measured, ev.limit,
+        ` · checked on QNX in ${ev.validate_ns} ns${ev.move.reason ? " · AI: “" + esc(ev.move.reason) + "”" : ""}`); break;
+    case "arrival": if (ev.outcome !== "arrived") log(`<span class="pill warn">STOPPED</span>robot ${esc(ev.outcome)} at (${fmt(ev.position)})`); break;
+    case "reset": log(`<span class="pill ${ev.verdict === "ACCEPT" ? "ok" : "bad"}">RESET</span>${ev.verdict === "ACCEPT" ? "robot ready" : esc(ev.verdict)} <span class="meta">· ${esc(ev.verdict)}</span>`); break;
+    case "log": log(`<span class="pill info">INFO</span>${esc(ev.text)}`); break;
+    case "fault": log(`<span class="pill warn">FAULT</span>${esc(FAULT_NAME[ev.fault] || ev.fault)}${ev.params && ev.params.priority ? " at priority " + esc(ev.params.priority) : ""}`);
+      $("rStatus").textContent = "Fault injected: " + (FAULT_NAME[ev.fault] || ev.fault) + "…"; break;
+    case "fault_result": log(`<span class="pill ${ev.reaction_ms !== undefined ? "ok" : "info"}">RESULT</span>${esc(ev.text)}`);
+      $("rStatus").textContent = ev.text; break;
+    case "done": log(`<span class="pill ${ev.result === "completed" ? "ok" : "warn"}">DONE</span>${esc(ev.result)} <span class="meta">· ${ev.accepted} accepted, ${ev.rejected} rejected, ${ev.replans} re-plans</span>`);
+      $("rStatus").textContent = `Mission ${ev.result} (${ev.accepted} accepted, ${ev.rejected} rejected)`; break;
+    case "qnxstats": renderHist(ev); break;
+  }
+}
+function renderHist(s) {
+  $("loopBox").hidden = false;
+  const total = Math.max(1, s.count), late = s.hist.slice(3).reduce((a, b) => a + b, 0);
+  $("loopSummary").textContent = `${s.count.toLocaleString()} periods · mean ${(s.mean_us / 1000).toFixed(3)} ms · worst ${(s.max_us / 1000).toFixed(2)} ms · ${(100 * late / total).toFixed(2)} % over 1.25 ms`;
+  const maxLog = Math.log10(Math.max(...s.hist, 1) + 1);
+  $("hist").innerHTML = s.hist.map((n, i) => {
+    const w = n ? Math.max(1, 100 * Math.log10(n + 1) / maxLog) : 0, cls = i >= 5 ? "bad" : i >= 3 ? "late" : "";
+    return `<div class="hrow"><span class="meta">${s.buckets[i]} ms</span><div><div class="hbar ${cls}" style="width:${w}%"></div></div><span class="meta">${n.toLocaleString()}</span></div>`;
+  }).join("") + `<div class="note">Logarithmic bars. Late periods come from the virtual machine (QEMU in WSL2 on a laptop), not from QNX scheduling.</div>`;
+}
+function resetReplayView() {
+  tel = null; telAt = 0; trail = []; ghosts = []; clearLog(); $("loopBox").hidden = true;
+  $("rStatus").textContent = "Recording ready."; $("banner").style.display = "none";
+}
+function seek(t) {
+  resetReplayView(); RP.idx = 0; RP.vt = t;
+  const ev = RP.s.events;
+  while (RP.idx < ev.length && ev[RP.idx].t <= t) applyEvent(ev[RP.idx++]);
+  showTime();
+}
+function showTime() {
+  const L = RP.s ? RP.s.length : 0;
+  $("time").textContent = `${RP.vt.toFixed(1)} / ${L.toFixed(1)} s`;
+  if (!scrubbing) $("scrub").value = L ? Math.round(1000 * RP.vt / L) : 0;
+}
+function setPlaying(on) { RP.playing = on; $("playBtn").textContent = on ? "❚❚ Pause" : "▶ Play"; RP.last = performance.now(); }
+function stepReplay() {
+  if (!RP.s || !RP.playing) return;
+  const now = performance.now(); RP.vt += (now - RP.last) / 1000 * RP.rate; RP.last = now;
+  const ev = RP.s.events;
+  while (RP.idx < ev.length && ev[RP.idx].t <= RP.vt) applyEvent(ev[RP.idx++]);
+  if (RP.vt >= RP.s.length) { RP.vt = RP.s.length; setPlaying(false); }
+  showTime();
+}
+let scrubbing = false;
+function pickSession(id) {
+  RP.s = DATA.sessions.find((s) => s.id === id);
+  document.querySelectorAll("#sessions button").forEach((b) => b.classList.toggle("cur", b.dataset.id === id));
+  $("about").textContent = RP.s.about;
+  $("rate").value = id === "local_ai" ? "4" : "1"; RP.rate = +$("rate").value;
+  seek(0); setPlaying(true);
+}
+
+// ------------------------------------------------------------------ playground (same rules, in the browser)
+const SIM = { pos: [0, 0, 0.3], moving: false, braking: false, from: null, to: null, T: 0, t0: 0, speed: 0,
+              accel: 0, dist: 0, s: 0, mode: "NORMAL", fault: "NONE", moves: 0, person: null, placing: false };
+function simTel() {
+  return { mode: SIM.mode, fault: SIM.fault, position: SIM.pos, speed: SIM.speed, moving: SIM.moving, braking: SIM.braking,
+           segment_start: SIM.from || SIM.pos, segment_end: SIM.to || SIM.pos, moves: SIM.moves,
+           person: SIM.person ? [SIM.person.min[0], SIM.person.min[1], SIM.person.max[0], SIM.person.max[1]] : null,
+           separation: R.separation(R.LIMITS, SIM.speed) };
+}
+function stepSim() {
+  const now = performance.now() / 1000;
+  if (SIM.moving) {
+    const dt = Math.min(0.05, now - (SIM.tick || now)); SIM.tick = now;
+    if (!SIM.braking) {
+      // smooth accelerate-decelerate profile, exactly what the rules assume (peak 2d/T, 4d/T²)
+      const t = Math.min(SIM.T, now - SIM.t0), h = SIM.T / 2, a = SIM.accel;
+      SIM.s = t < h ? 0.5 * a * t * t : SIM.dist - 0.5 * a * (SIM.T - t) * (SIM.T - t);
+      SIM.speed = t < h ? a * t : a * (SIM.T - t);
+      if (t >= SIM.T) { SIM.s = SIM.dist; SIM.speed = 0; SIM.moving = false; SIM.moves++; }
+      // the controller's in-motion check (every tick on QNX): remaining path vs the person's separation zone
+      else if (SIM.person && R.pathNearPerson(posAt(SIM.s), SIM.to, SIM.person, R.separation(R.LIMITS, SIM.speed))) {
+        SIM.braking = true; SIM.mode = "BRAKING"; SIM.fault = "PERSON_IN_PATH";
+        log(`<span class="pill warn">FAULT</span>a person is in the path: the controller brakes on its own <span class="meta">· browser simulation of the QNX controller check</span>`);
+      }
+    } else {
+      SIM.speed = Math.max(0, SIM.speed - R.LIMITS.maxAccel * dt);
+      SIM.s = Math.min(SIM.dist, SIM.s + SIM.speed * dt);
+      if (SIM.speed <= 0 || SIM.s >= SIM.dist) {
+        SIM.moving = false; SIM.braking = false; SIM.speed = 0; SIM.mode = "SAFE_STOP";
+        const gap = gapTo(posAt(SIM.s), SIM.person);
+        log(`<span class="pill warn">STOPPED</span>safe stop ${gap.toFixed(2)} m from the person <span class="meta">· press Reset when they have stepped away</span>`);
+      }
+    }
+    SIM.pos = posAt(SIM.s);
+    trail.push(SIM.pos); if (trail.length > 600) trail.shift();
+  }
+  tel = simTel(); showTel(tel);
+  $("pReset").hidden = SIM.mode === "NORMAL";
+  $("propose").disabled = !target || SIM.moving;
+}
+function posAt(s) { const f = SIM.dist ? s / SIM.dist : 1; return SIM.from.map((c, i) => c + (SIM.to[i] - c) * f); }
+function gapTo(p, z) { if (!z) return NaN; const dx = Math.max(z.min[0] - p[0], 0, p[0] - z.max[0]), dy = Math.max(z.min[1] - p[1], 0, p[1] - z.max[1]); return Math.hypot(dx, dy); }
+
+function propose(tgt, dur, label) {
+  const m = { label: label || "your move", target: tgt, duration_ms: dur };
+  if (SIM.mode !== "NORMAL") {
+    ghosts.push({ from: SIM.pos, to: tgt, ok: false, t: clock(), short: "SAFE_STATE" });
+    decisionEntry("REJECT_SAFE_STATE", m, 0, 0); verdictBox("REJECT_SAFE_STATE", 0, 0, null); return;
+  }
+  const r = R.checkMove(R.LIMITS, SIM.pos, tgt, dur, SIM.person);
+  const d = Math.hypot(...tgt.map((c, i) => c - SIM.pos[i])), T = dur / 1000;
+  ghosts.push({ from: SIM.pos.slice(), to: tgt, ok: r.verdict === "ACCEPT", t: clock(), short: r.verdict.replace("REJECT_", "") });
+  decisionEntry(r.verdict, m, r.measured, r.limit, " · checked by the same rules, in your browser");
+  verdictBox(r.verdict, r.measured, r.limit, { d, T });
+  if (r.verdict === "ACCEPT") {
+    Object.assign(SIM, { from: SIM.pos.slice(), to: tgt.slice(), T, t0: performance.now() / 1000, tick: performance.now() / 1000,
+      dist: d, accel: T ? 4 * d / (T * T) : 0, s: 0, moving: d > 1e-6, braking: false });
+    trail = [SIM.pos.slice()];
+  }
+}
+function verdictBox(v, measured, limit, k) {
+  const ok = v === "ACCEPT", why = (REASON[v] || (() => v))(measured, limit);
+  let math = "";
+  if (k && k.T > 0) math = `<div class="math">distance d = ${k.d.toFixed(3)} m · duration T = ${k.T.toFixed(2)} s · peak speed 2d/T = ${(2 * k.d / k.T).toFixed(3)} m/s (limit 0.50) · peak acceleration 4d/T² = ${(4 * k.d / (k.T * k.T)).toFixed(3)} m/s² (limit 1.00)</div>`;
+  $("verdict").innerHTML = `<b class="${ok ? "ok" : "bad"}">${esc(v)}</b> · ${esc(why)}${math}`;
+}
+const EXAMPLES = [
+  ["Too fast", () => [[-0.35, -0.3, 0.1], 800]],
+  ["Through the operator zone", () => { SIMgo([0.35, -0.35, 0.25]); return [[0.35, 0.35, 0.15], 3000]; }],
+  ["Outside the workspace", () => [[0.0, 0.58, 0.3], 3000]],
+  ["Too short (20 ms)", () => [[0.05, 0.0, 0.3], 20]],
+  ["A safe move", () => { SIMgo([0, 0, 0.3]); return [[-0.3, 0.35, 0.15], 3000]; }],
+];
+function SIMgo(p) {   // examples that need a starting point: put the robot there first
+  if (SIM.moving) return;
+  Object.assign(SIM, { pos: p.slice(), from: p.slice(), to: p.slice(), mode: "NORMAL", fault: "NONE", speed: 0 }); trail = [];
+}
+
+// ------------------------------------------------------------------ evidence
+const row = (cells, th) => `<tr>${cells.map((c) => `<${th ? "th" : "td"}>${c}</${th ? "th" : "td"}>`).join("")}</tr>`;
+const dist = (d, unit) => d && d.n ? [d.min, d.median, d.p95, d.max].map((v) => `${v}&nbsp;${unit}`) : ["—", "—", "—", "—"];
+function renderEvidence(e) {
+  let h = "";
+  if (e.heartbeat) h += `<h3>AI heartbeat lost mid-move · ${e.heartbeat.trials} trials, ${e.heartbeat.failed} failed</h3><table>` +
+    row(["", "min", "median", "p95", "max"], true) + row(["heartbeat age at detection (timeout 200 ms)", ...dist(e.heartbeat.heartbeat_age_at_detection_ms, "ms")]) +
+    row(["detection → braking", ...dist(e.heartbeat.watchdog_to_brake_ms, "ms")]) + `</table>`;
+  if (e.validator) h += `<h3>Validator killed mid-move · ${e.validator.trials} trials, ${e.validator.failed} failed</h3><table>` +
+    row(["", "min", "median", "p95", "max"], true) + row(["kill → braking", ...dist(e.validator.kill_to_brake_ms, "ms")]) + `</table>`;
+  if (e.person) h += `<h3>A person steps in front of a full-speed move · ${e.person.trials} trials, ${e.person.failed} failed</h3><table>` +
+    row(["", "min", "median", "p95", "max"], true) + row(["report → braking seen in telemetry (incl. 20 ms telemetry period)", ...dist(e.person.detect_ms, "ms")]) +
+    row(["speed when braking", ...dist(e.person.speed_at_brake, "m/s")]) + row(["stopped this far from the person", ...dist(e.person.stop_gap_m, "m")]) + `</table>` +
+    `<table>` + row([`closest in any telemetry frame (required ${e.person.clearance_m} m)`, `<b>${e.person.min_gap_m} m</b> over ${e.person.frames} frames`]) + `</table>`;
+  if (e.fuzz) h += `<h3>Fuzzing · ${e.fuzz.messages} messages</h3><table>` +
+    row(["unsafe or garbage accepted", `<b>${e.fuzz.unsafe_or_garbage_accepted}</b>`]) +
+    row(["crashed processes", e.fuzz.interlock_processes_alive === "6" ? "0 (all 6 alive)" : esc(e.fuzz.interlock_processes_alive)]) +
+    row(["telemetry frames off an approved path / in the operator zone", `${e.fuzz.frames_on_unapproved_segment} / ${e.fuzz.frames_in_operator_zone} of ${e.fuzz.telemetry_frames.toLocaleString()}`]) + `</table>`;
+  if (e.safe) h += `<h3>Random safe moves</h3><table>` + row(["accepted", `${(e.safe.verdicts.ACCEPT || 0)} / ${e.safe.moves}`]) +
+    row(["false rejections", `<b>${e.safe.false_rejections}</b>`]) + `</table>`;
+  if (e.load) h += `<h3>CPU hog at each QNX priority (2 threads, 8 s)</h3><table>` + row(["load prio", "loop worst", "cmd timeouts", "robot after"], true) +
+    e.load.map((r) => row([esc(r.level), r.loop_max_us ? (r.loop_max_us / 1000).toFixed(1) + "&nbsp;ms" : "—", esc(r.cmd_timeouts),
+      `${esc(r.mode_after)}<br><span class="meta">${esc(String(r.fault_after).replace(/_/g, " ").toLowerCase())}</span>`])).join("") +
+    `</table><div class="note">Priorities: watchdog 60, controller 50, validator 40, gateway 30, network stack 21. Measured in QEMU/KVM on a laptop: not hard real-time guarantees.</div>`;
+  $("evidence").innerHTML = h || "no results";
+}
+
+// ------------------------------------------------------------------ wiring
+function setMode(m) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === m));
+  for (const t of ["replay", "play", "evidence"]) $("tab-" + t).hidden = t !== m;
+  if (m === "evidence") return;            // the map keeps showing the last mode
+  mode = m;
+  $("stage").classList.toggle("pick", m === "play");
+  if (m === "replay") {
+    $("robotTitle").textContent = "Robot (recorded from QNX)";
+    $("source").innerHTML = `<b>REPLAY</b> · real recording from QNX 8.0`;
+    $("pReset").hidden = true;
+    if (RP.s) seek(RP.vt);
+  } else {
+    setPlaying(false);
+    $("robotTitle").textContent = "Robot (simulated in your browser)";
+    $("source").innerHTML = `<b>PLAYGROUND</b> · the real rules, simulated motion`;
+    clearLog(); ghosts = []; trail = []; $("banner").style.display = "none";
+  }
+}
+async function init() {
+  DATA = await (await fetch("data/sessions.json")).json();
+  scene = DATA.scene; $("recDate").textContent = DATA.recorded;
+  for (const s of DATA.sessions) {
+    const b = document.createElement("button"); b.dataset.id = s.id; b.textContent = s.title;
+    b.onclick = () => pickSession(s.id); $("sessions").appendChild(b);
+  }
+  renderEvidence(DATA.evidence);
+  document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => setMode(b.dataset.tab));
+  $("playBtn").onclick = () => { if (!RP.s) return; if (RP.vt >= RP.s.length) seek(0); setPlaying(!RP.playing); };
+  $("rate").onchange = () => RP.rate = +$("rate").value;
+  $("scrub").oninput = () => { scrubbing = true; if (RP.s) { const was = RP.playing; seek(RP.s.length * $("scrub").value / 1000); setPlaying(was); } scrubbing = false; };
+
+  const upd = () => { $("durOut").textContent = $("dur").value + " ms"; $("zOut").textContent = (+$("zz").value).toFixed(2) + " m";
+    if (target) { target[2] = +$("zz").value; $("tgtOut").textContent = `(${fmt(target)})`; } };
+  $("dur").oninput = upd; $("zz").oninput = upd;
+  canvas.addEventListener("click", (e) => {
+    if (mode !== "play") return;
+    const r = canvas.getBoundingClientRect(), v = view();
+    const [x, y] = v.inv((e.clientX - r.left) * v.dpr, (e.clientY - r.top) * v.dpr);
+    if (SIM.placing) {
+      const h = 0.08; SIM.person = { min: [x - h, y - h], max: [x + h, y + h] };
+      SIM.placing = false; $("placePerson").classList.remove("on"); $("placePerson").textContent = "Move the person";
+      $("clearPerson").disabled = false;
+      log(`<span class="pill warn">PERSON</span>a person stands at (${x.toFixed(2)}, ${y.toFixed(2)}) <span class="meta">· moves near them are now judged at their own peak speed</span>`);
+      return;
+    }
+    target = [+x.toFixed(3), +y.toFixed(3), +$("zz").value]; upd();
+  });
+  $("propose").onclick = () => target && propose(target.slice(), +$("dur").value);
+  $("placePerson").onclick = () => { SIM.placing = !SIM.placing; $("placePerson").classList.toggle("on", SIM.placing);
+    $("placePerson").textContent = SIM.placing ? "Click the map…" : (SIM.person ? "Move the person" : "Place a person"); };
+  $("clearPerson").onclick = () => { SIM.person = null; $("clearPerson").disabled = true; $("placePerson").textContent = "Place a person";
+    log(`<span class="pill info">PERSON</span>the person left`); };
+  $("pReset").onclick = () => {
+    if (SIM.person && R.pathNearPerson(SIM.pos, SIM.pos, SIM.person, R.separation(R.LIMITS, 0))) {
+      log(`<span class="pill bad">RESET</span>refused while the person is within 0.10 m <span class="meta">· remove or move the person first</span>`); return;
+    }
+    SIM.mode = "NORMAL"; SIM.fault = "NONE"; log(`<span class="pill ok">RESET</span>robot ready`);
+  };
+  for (const [name, fn] of EXAMPLES) {
+    const b = document.createElement("button"); b.textContent = name;
+    b.onclick = () => { if (SIM.moving) return; const [t, d] = fn(); target = t.slice(); $("zz").value = t[2]; $("dur").value = Math.max(20, d); upd(); propose(t, d, name.toLowerCase()); };
+    $("examples").appendChild(b);
+  }
+  const hash = location.hash.slice(1);
+  if (hash === "play") setMode("play"); else { setMode("replay"); pickSession(DATA.sessions.some((s) => s.id === hash) ? hash : "mission"); }
+  requestAnimationFrame(draw);
+}
+init();
+</script>
+</body>
+</html>

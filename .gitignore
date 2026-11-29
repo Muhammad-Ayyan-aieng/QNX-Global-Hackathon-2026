@@ -20,3 +20,6 @@ qnxvm/
 *.wsl
 *.qcow2
 *.img
+
+# browser demo: locally built C oracle
+site/verify/c_oracle

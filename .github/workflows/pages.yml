@@ -1,0 +1,39 @@
+# Publishes site/ (the browser demo: QNX replays + rule playground) to GitHub Pages.
+# Repository setting needed once: Settings -> Pages -> Source: GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the browser rules still match the C rules
+        run: |
+          gcc -O2 -Wall -Iqnx/include site/verify/c_oracle.c qnx/src/interlock_crc32.c \
+              qnx/src/interlock_freshness.c -lm -o site/verify/c_oracle
+          node site/verify/compare.js 20000
+          rm site/verify/c_oracle
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
