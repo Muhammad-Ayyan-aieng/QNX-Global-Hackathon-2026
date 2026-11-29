@@ -9,6 +9,13 @@
  *     its validated path at the maximum deceleration and the robot ends in
  *     SAFE_STOP. Nothing has to *send* a stop for the robot to stop.
  *
+ * Speed and separation (M7): while a move runs, every tick checks whether the
+ * *remaining* path comes within the protective separation distance (at the
+ * current speed) of the person reported by the presence sensor. If it does,
+ * the controller brakes on its own (fault PERSON_IN_PATH) - no planner, no
+ * validator and no host has to ask for it. With no sensor report the person
+ * zone stays at its last validated position (never silently cleared).
+ *
  * A 1 kHz QNX timer delivers TICK pulses to the same channel that receives
  * EXECUTE / STATUS / RESET messages, so everything runs in one MsgReceive()
  * loop with no locks. The real period of every tick is measured with
@@ -42,7 +49,24 @@ typedef struct {
     float              fault_pos[3];      /* where braking began */
     interlock_ipc_status_t stats;
     int                quiet;
+    interlock_limits_t lim;
+    int                person_present;   /* M7: last validated sensor report */
+    interlock_box_t    person;
 } controller_t;
+
+/* M7: does the rest of the current move head into the person's separation zone? */
+static int person_in_path(const controller_t *c)
+{
+    if (!c->person_present || !c->motion.moving || c->motion.braking) {
+        return 0;
+    }
+    float end[3];
+    for (int i = 0; i < 3; i++) {
+        end[i] = c->motion.start[i] + c->motion.dir[i] * c->motion.dist;
+    }
+    return interlock_path_near_person(c->motion.pos, end, &c->person,
+                                      interlock_separation_m(&c->lim, c->motion.speed));
+}
 
 static uint32_t enable_age_ms(const controller_t *c, uint64_t now)
 {
@@ -113,6 +137,11 @@ static void on_tick(controller_t *c)
         enter_fault(c, INTERLOCK_FAULT_ENABLE_TIMEOUT, now);
     }
 
+    /* Protective stop: a person is (or walked) too close to where we are going. */
+    if (c->mode == INTERLOCK_MODE_NORMAL && person_in_path(c)) {
+        enter_fault(c, INTERLOCK_FAULT_PERSON_IN_PATH, now);
+    }
+
     const int was_moving = c->motion.moving;
     interlock_motion_step(&c->motion, dt);
 
@@ -155,6 +184,32 @@ static void fill_status(const controller_t *c, interlock_ipc_status_t *s)
         s->segment_end_m[i]   = c->motion.start[i] + c->motion.dir[i] * c->motion.dist;
     }
     s->enable_age_ms = enable_age_ms(c, now);
+    s->person_present = (uint32_t)c->person_present;
+    for (int i = 0; i < 2; i++) {
+        s->person_min_m[i] = c->person.min[i];
+        s->person_max_m[i] = c->person.max[i];
+    }
+    s->separation_m = interlock_separation_m(&c->lim, c->motion.speed);
+}
+
+static uint32_t on_presence(controller_t *c, const interlock_ipc_presence_t *p)
+{
+    const int was = c->person_present;
+    c->person_present = p->present ? 1 : 0;
+    if (c->person_present) {
+        const interlock_box_t b = { { p->min_m[0], p->min_m[1], 0.0f }, { p->max_m[0], p->max_m[1], 0.0f } };
+        c->person = b;
+    }
+    if (was != c->person_present) {
+        if (c->person_present) {
+            printf("[%9.1f ms] PERSON detected at x %.2f..%.2f y %.2f..%.2f\n", interlock_uptime_ms(),
+                   c->person.min[0], c->person.max[0], c->person.min[1], c->person.max[1]);
+        } else {
+            printf("[%9.1f ms] PERSON left the cell\n", interlock_uptime_ms());
+        }
+        fflush(stdout);
+    }
+    return INTERLOCK_ACCEPT;
 }
 
 static uint32_t on_execute(controller_t *c, const interlock_ipc_execute_t *ex)
@@ -230,10 +285,9 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    interlock_limits_t lim;
-    interlock_default_limits(&lim);
+    interlock_default_limits(&c.lim);
     const float home[3] = { 0.0f, 0.0f, 0.3f };
-    interlock_motion_init(&c.motion, home, lim.max_accel_mps2);
+    interlock_motion_init(&c.motion, home, c.lim.max_accel_mps2);
     c.mode  = INTERLOCK_MODE_SAFE_STOP;   /* safe by default */
     c.fault = INTERLOCK_FAULT_STARTUP;
 
@@ -297,6 +351,11 @@ int main(int argc, char *argv[])
         }
         case INTERLOCK_IPC_RESET: {
             interlock_ipc_result_t r = { on_reset(&c) };
+            MsgReply(rcvid, EOK, &r, sizeof(r));
+            break;
+        }
+        case INTERLOCK_IPC_PRESENCE: {
+            interlock_ipc_result_t r = { on_presence(&c, &msg.presence) };
             MsgReply(rcvid, EOK, &r, sizeof(r));
             break;
         }

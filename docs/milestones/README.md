@@ -1,6 +1,6 @@
 # Milestones
 
-The project is split into seven milestones. Each one ends in something that runs and can be
+The project is split into eight milestones (M7 was added after M5). Each one ends in something that runs and can be
 demonstrated, so if time runs out, the latest finished milestone is still a working product.
 
 We build the hardest and most important piece first, the safety supervisor on QNX, and
@@ -14,6 +14,7 @@ leave the visual parts (simulator and dashboard) for later.
 | M3 | [Robot simulator and AI planner](M3-simulator-and-planner.md) | A real AI drives a simulated arm through Interlock | ✅ Done | Nov 23 (planned Nov 22–27) |
 | M4 | [Fault injection and real-time evidence](M4-fault-injection-and-evidence.md) | Repeatable fault tests and timing proof under load | ✅ Done | Nov 23 (planned Nov 28 – Dec 3) |
 | M5 | [Dashboard and product polish](M5-dashboard.md) | Live view of decisions, health and timing (built around M4) | ✅ Done | Nov 23 (planned Dec 4–9) |
+| M7 | [Person safety](M7-person-safety.md) | The robot keeps its distance from a person and stops on its own when one steps in | ✅ Done | Nov 29 (first run Nov 26) |
 | M6 | [Submission](M6-submission.md) | Public repo, video, Devpost entry, codelab | Planned | Dec 10–15 |
 
 Hackathon deadline: **December 15, 2026, 7:00 pm GMT.**
@@ -31,6 +32,7 @@ M0 environment ──► M1 safety core ──► M2 fail-safe runtime ──►
 * **M2** answers "does the robot stay safe when something breaks?"
 * **M3** answers "does it work with a real AI, not just scripted commands?"
 * **M4** answers "can we prove it, with numbers, under stress?"
+* **M7** answers "does it protect a person who walks into the cell?"
 * **M5 and M6** make it understandable to judges and users.
 
 ## Minimum viable product

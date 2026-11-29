@@ -39,6 +39,7 @@
 #define INTERLOCK_IPC_STATUS   (_IO_MAX + 3) /* anyone -> controller */
 #define INTERLOCK_IPC_RESET    (_IO_MAX + 4) /* validator -> controller */
 #define INTERLOCK_IPC_STATS_RESET (_IO_MAX + 5) /* interlock_ctl -> controller: zero timing stats */
+#define INTERLOCK_IPC_PRESENCE (_IO_MAX + 6) /* validator -> controller: person sensor report (M7) */
 
 /* Pulse codes (user range starts at _PULSE_CODE_MINAVAIL). */
 #define INTERLOCK_PULSE_TICK      (_PULSE_CODE_MINAVAIL + 0)
@@ -63,6 +64,15 @@ typedef struct {
     float    target_m[3];
     uint32_t duration_ms;
 } interlock_ipc_execute_t;
+
+/* Validator -> controller: a validated person-sensor report. Reply: interlock_ipc_result_t. */
+typedef struct {
+    uint16_t type;      /* INTERLOCK_IPC_PRESENCE */
+    uint16_t subtype;
+    uint32_t present;   /* 1 = person detected, 0 = clear */
+    float    min_m[2];  /* footprint x, y */
+    float    max_m[2];
+} interlock_ipc_presence_t;
 
 /* STATUS / RESET requests carry only the header. */
 typedef struct {
@@ -103,6 +113,10 @@ typedef struct {
     uint64_t period_sum_ns;   /* for the mean: period_sum_ns / period_count */
     uint64_t period_count;
     uint32_t period_hist[INTERLOCK_PERIOD_BUCKETS]; /* see interlock_period_bucket_us */
+    uint32_t person_present;  /* M7: the controller is tracking a person */
+    float    person_min_m[2];
+    float    person_max_m[2];
+    float    separation_m;    /* protective separation distance at the current speed */
 } interlock_ipc_status_t;
 
 /* Everything a server's MsgReceive() can get. */
@@ -112,6 +126,7 @@ typedef union {
     interlock_ipc_hdr_t     hdr;
     interlock_ipc_eval_t    eval;
     interlock_ipc_execute_t execute;
+    interlock_ipc_presence_t presence;
 } interlock_ipc_msg_t;
 
 #endif /* INTERLOCK_IPC_H */

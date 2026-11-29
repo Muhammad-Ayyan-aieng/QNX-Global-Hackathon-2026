@@ -17,11 +17,13 @@ PORT = 5555
 TELEMETRY_PORT = 5556
 
 MSG_COMMAND, MSG_HEARTBEAT, MSG_RESET, MSG_STATUS, MSG_TELEMETRY, MSG_SUBSCRIBE = 1, 2, 3, 4, 5, 6
+MSG_PRESENCE = 7                       # M7: person sensor
 
 CMD_FMT = "<IHHIIQ3fII"                # 44 bytes (v3: + session)
 CTRL_FMT = "<IHHIIQI"                  # 28 bytes (v3: + session)
 REPLY_FMT = "<IHHIffIHHII"             # 36 bytes (v3: + session)
-TELEMETRY_FMT = "<IHHIQHH3ffBBH3f3fIIII"  # 84 bytes
+TELEMETRY_FMT = "<IHHIQHH3ffBBH3f3fIII5fI"  # 104 bytes (M7: + person zone, separation)
+PRESENCE_FMT = "<IHHIIQ4fI"             # 44 bytes (M7)
 
 VERDICTS = [
     "ACCEPT", "REJECT_MALFORMED", "REJECT_CRC", "REJECT_SEQUENCE",
@@ -29,10 +31,11 @@ VERDICTS = [
     "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
     "REJECT_STALE", "REJECT_BUSY", "REJECT_SAFE_STATE",
     "HEARTBEAT_ACK", "STATUS_ACK", "REJECT_SESSION",
+    "REJECT_PERSON", "PRESENCE_ACK",
 ]
 MODES = {0: "NORMAL", 1: "BRAKING", 2: "SAFE_STOP", 0xFFFF: "UNKNOWN"}
 FAULTS = {0: "NONE", 1: "STARTUP", 2: "ENABLE_TIMEOUT", 3: "HEARTBEAT_LOST",
-          4: "VALIDATOR_DOWN", 0xFFFF: "UNKNOWN"}
+          4: "VALIDATOR_DOWN", 5: "PERSON_IN_PATH", 0xFFFF: "UNKNOWN"}
 
 
 def now_us() -> int:
@@ -65,6 +68,13 @@ def pack_cmd(seq, x, y, z, duration_ms, sent_us=None, corrupt_crc=False, truncat
 def pack_ctrl(msg_type, seq, sent_us=None, session=0) -> bytes:
     sent = now_us() if sent_us is None else sent_us
     body = struct.pack(CTRL_FMT[:-1], MAGIC, VERSION, msg_type, seq, session, sent)
+    return body + struct.pack("<I", crc32(body))
+
+
+def pack_presence(seq, present, zone=(0.0, 0.0, 0.0, 0.0), sent_us=None) -> bytes:
+    """Person-sensor report (M7). zone = (x_min, y_min, x_max, y_max) in metres."""
+    sent = now_us() if sent_us is None else sent_us
+    body = struct.pack(PRESENCE_FMT[:-1], MAGIC, VERSION, MSG_PRESENCE, seq, 1 if present else 0, sent, *zone)
     return body + struct.pack("<I", crc32(body))
 
 
@@ -107,6 +117,8 @@ class Telemetry:
     period_max_us: int
     overruns: int
     received: float  # host time.monotonic() when it arrived
+    person: Optional[tuple] = None   # (x_min, y_min, x_max, y_max) the controller tracks, or None
+    separation_m: float = 0.0        # protective separation distance at the current speed
 
     @staticmethod
     def parse(data: bytes) -> "Telemetry":
@@ -123,6 +135,7 @@ class Telemetry:
             segment_start=tuple(f[14:17]), segment_end=tuple(f[17:20]),
             moves_executed=f[20], period_max_us=f[21], overruns=f[22],
             received=time.monotonic(),
+            person=(f[23], f[24], f[25], f[26]) if f[13] else None, separation_m=f[27],
         )
 
 
@@ -319,3 +332,64 @@ class Session:
 
     def status(self) -> Optional[Reply]:
         return self.status_link.request(pack_ctrl(MSG_STATUS, 0))
+
+
+class PresenceSensor:
+    """Simulated person-detection sensor (M7), like a safety laser scanner.
+
+    Reports where a person stands (or that the area is clear) every `period`
+    seconds on its own socket with its own sequence numbers. It is not part of
+    any planner session. Interlock keeps the last validated report, so a
+    sensor that stops talking never makes a person disappear."""
+
+    def __init__(self, host: str, port: int = PORT, period: float = 0.05):
+        self.link = Link(host, port, timeout=0.5)
+        self.period = period
+        self.seq = initial_seq()
+        self.zone: Optional[tuple] = None     # (x_min, y_min, x_max, y_max) or None = clear
+        self.last_reply: Optional[Reply] = None
+        self.sent = 0
+        self.acked = 0
+        self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._run = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def set(self, zone: Optional[tuple]):
+        with self._lock:
+            self.zone = tuple(float(v) for v in zone) if zone else None
+
+    def report_once(self) -> Optional[Reply]:
+        # One report at a time, so sequence numbers reach Interlock in order.
+        with self._send_lock:
+            with self._lock:
+                zone = self.zone
+            self.seq += 1
+            self.sent += 1
+            r = self.link.request(pack_presence(self.seq, zone is not None, zone or (0.0, 0.0, 0.0, 0.0)))
+        self.last_reply = r
+        if r is not None and r.verdict == "PRESENCE_ACK":
+            self.acked += 1
+        return r
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._run.set()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._run.clear()
+        if self._thread:
+            self._thread.join()
+
+    def running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def _loop(self):
+        nxt = time.monotonic()
+        while self._run.is_set():
+            self.report_once()
+            nxt += self.period
+            time.sleep(max(0.0, nxt - time.monotonic()))

@@ -8,6 +8,7 @@
 
 #include "interlock_crc32.h"
 #include "interlock_freshness.h"
+#include "interlock_motion.h"
 #include "interlock_rules.h"
 #include "test_util.h"
 
@@ -88,7 +89,8 @@ static void test_rules(void)
     EXPECT(sizeof(interlock_cmd_wire_t) == 44, "cmd size %zu", sizeof(interlock_cmd_wire_t));
     EXPECT(sizeof(interlock_ctrl_wire_t) == 28, "ctrl size %zu", sizeof(interlock_ctrl_wire_t));
     EXPECT(sizeof(interlock_reply_wire_t) == 36, "reply size %zu", sizeof(interlock_reply_wire_t));
-    EXPECT(sizeof(interlock_telemetry_wire_t) == 84, "telemetry size %zu", sizeof(interlock_telemetry_wire_t));
+    EXPECT(sizeof(interlock_telemetry_wire_t) == 104, "telemetry size %zu", sizeof(interlock_telemetry_wire_t));
+    EXPECT(sizeof(interlock_presence_wire_t) == 44, "presence size %zu", sizeof(interlock_presence_wire_t));
 
     /* CRC-32 known answer ("123456789" -> 0xCBF43926), same as zlib.crc32. */
     EXPECT(interlock_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");
@@ -352,6 +354,140 @@ static void test_sessions(void)
     msg_session = SESSION;   /* restore for the other tests */
 }
 
+/* ------------------------------------------------------------------ M7 */
+static uint32_t ps_seq = 0;
+
+static interlock_presence_wire_t make_presence(uint32_t present, float x0, float y0, float x1, float y1,
+                                               uint64_t delay_us)
+{
+    interlock_presence_wire_t p;
+    memset(&p, 0, sizeof(p));
+    p.magic    = INTERLOCK_MAGIC;
+    p.version  = INTERLOCK_VERSION;
+    p.type     = INTERLOCK_MSG_PRESENCE;
+    p.seq      = ++ps_seq;
+    p.present  = present;
+    p.sent_us  = now_us - 777777 - delay_us;   /* the sensor has its own clock */
+    p.min_m[0] = x0; p.min_m[1] = y0;
+    p.max_m[0] = x1; p.max_m[1] = y1;
+    p.crc32    = interlock_crc32(&p, offsetof(interlock_presence_wire_t, crc32));
+    return p;
+}
+
+static interlock_decision_t run_presence(const interlock_limits_t *lim, interlock_state_t *st,
+                                         const interlock_presence_wire_t *p)
+{
+    now_us += 1000;
+    return interlock_evaluate(lim, st, (const uint8_t *)p, sizeof(*p), now_us);
+}
+
+/* What the controller does with a validated report. */
+static void track(interlock_state_t *st, const interlock_decision_t *d)
+{
+    st->person_present = d->person_present;
+    const interlock_box_t b = { { d->person_min[0], d->person_min[1], 0 }, { d->person_max[0], d->person_max[1], 0 } };
+    st->person = b;
+}
+
+static void test_person(void)
+{
+    interlock_limits_t lim;
+    interlock_state_t st;
+    const float home[3] = { 0.0f, 0.0f, 0.3f };
+    interlock_default_limits(&lim);
+    interlock_state_init(&st, home);          /* SAFE_STOP, no planner session */
+    interlock_decision_t d;
+    interlock_presence_wire_t p;
+
+    /* Protective separation distance S = v*0.1 + v^2/2 + 0.1 */
+    EXPECT(fabsf(interlock_separation_m(&lim, 0.0f) - 0.100f) < 1e-6f, "S at rest = clearance");
+    EXPECT(fabsf(interlock_separation_m(&lim, 0.5f) - 0.275f) < 1e-6f, "S at 0.5 m/s = 0.275 m");
+
+    /* Geometry: the footprint grows by the distance, at any height. */
+    const interlock_box_t person = { { 0.30f, -0.40f, 0 }, { 0.40f, -0.30f, 0 } };
+    const float a0[3] = { -0.4f, -0.35f, 0.7f }, a1[3] = { 0.1f, -0.35f, 0.7f };
+    EXPECT(!interlock_path_near_person(a0, a1, &person, 0.15f), "path ends 0.20 m short: clear at 0.15");
+    EXPECT(interlock_path_near_person(a0, a1, &person, 0.25f), "path ends 0.20 m short: near at 0.25");
+
+    /* The sensor is heard without a planner session (robot stopped, nobody owns it). */
+    p = make_presence(1, -0.40f, 0.20f, -0.30f, 0.30f, 500);
+    d = run_presence(&lim, &st, &p);
+    EXPECT_VERDICT(d.verdict, INTERLOCK_PRESENCE_ACK);
+    EXPECT(d.person_present == 1 && d.person_min[0] == -0.40f && d.person_max[1] == 0.30f, "zone passed on");
+    track(&st, &d);
+
+    /* Replayed, corrupted, impossible or late reports are refused. */
+    interlock_presence_wire_t old = p;
+    EXPECT_VERDICT(run_presence(&lim, &st, &old).verdict, INTERLOCK_REJECT_SEQUENCE);
+    p = make_presence(1, -0.40f, 0.20f, -0.30f, 0.30f, 500);
+    p.crc32 ^= 1u;
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_CRC);
+    p = make_presence(1, NAN, 0.20f, -0.30f, 0.30f, 500);
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_MALFORMED);
+    p = make_presence(1, -0.30f, 0.20f, -0.40f, 0.30f, 500);   /* empty (min > max) */
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_MALFORMED);
+    p = make_presence(1, 5.0f, 0.20f, 5.1f, 0.30f, 500);       /* far outside the cell */
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_MALFORMED);
+    p = make_presence(2, -0.40f, 0.20f, -0.30f, 0.30f, 500);   /* present must be 0 or 1 */
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_MALFORMED);
+    p = make_presence(1, -0.40f, 0.20f, -0.30f, 0.30f, 300500); /* 300 ms late */
+    EXPECT_VERDICT(run_presence(&lim, &st, &p).verdict, INTERLOCK_REJECT_STALE);
+
+    /* Moves: judged at their own peak speed. A slow move ending 0.15 m from the
+     * person is fine (S = 0.138 m); the same path fast is not (S = 0.267 m). */
+    own(&st);
+    interlock_cmd_wire_t c = make_cmd(500, -0.15f, 0.25f, 0.30f, 3000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+    memcpy(st.position_m, home, sizeof(home));
+    c = make_cmd(501, -0.15f, 0.25f, 0.30f, 1200);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_PERSON);
+    c = make_cmd(502, -0.35f, 0.25f, 0.30f, 4000);            /* straight into the person */
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_PERSON);
+    c = make_cmd(503, 0.0f, -0.30f, 0.30f, 2000);             /* away from the person */
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+
+    /* The person leaves: the same fast move is allowed again. */
+    p = make_presence(0, 0, 0, 0, 0, 500);
+    d = run_presence(&lim, &st, &p);
+    EXPECT(d.verdict == INTERLOCK_PRESENCE_ACK && d.person_present == 0, "area clear acknowledged");
+    track(&st, &d);
+    memcpy(st.position_m, home, sizeof(home));
+    c = make_cmd(504, -0.15f, 0.25f, 0.30f, 1200);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_ACCEPT);
+
+    /* The fixed operator zone is unaffected by anything the sensor says. */
+    memcpy(st.position_m, home, sizeof(home));
+    c = make_cmd(505, 0.30f, 0.0f, 0.30f, 3000);
+    EXPECT_VERDICT(run(&lim, &st, &c), INTERLOCK_REJECT_KEEPOUT);
+
+    /* Controller loop, 1 ms ticks: a person steps in front of a full-speed move.
+     * The controller's check (remaining path within S at the current speed)
+     * fires at once and the braking robot stops at least the clearance away. */
+    interlock_motion_t m;
+    const float start[3] = { -0.45f, -0.35f, 0.3f }, goal[3] = { 0.45f, -0.35f, 0.3f };
+    interlock_motion_init(&m, start, lim.max_accel_mps2);
+    interlock_motion_start(&m, goal, 3.6f);                    /* peak 0.5 m/s at the middle */
+    const interlock_box_t walker = { { 0.30f, -0.45f, 0 }, { 0.40f, -0.25f, 0 } };
+    int present = 0, braked_at = -1;
+    float speed_at_brake = 0.0f;
+    for (int tick = 0; tick < 6000 && m.moving; tick++) {
+        if (!present && m.pos[0] >= 0.0f) present = 1;        /* steps in when we pass x = 0 */
+        float end[3];
+        for (int i = 0; i < 3; i++) end[i] = m.start[i] + m.dir[i] * m.dist;
+        if (present && braked_at < 0 && !m.braking &&
+            interlock_path_near_person(m.pos, end, &walker, interlock_separation_m(&lim, m.speed))) {
+            braked_at = tick;
+            speed_at_brake = m.speed;
+            interlock_motion_brake(&m);
+        }
+        interlock_motion_step(&m, 0.001f);
+    }
+    EXPECT(braked_at >= 0 && speed_at_brake > 0.45f, "brake triggered at %.3f m/s", speed_at_brake);
+    const float gap = walker.min[0] - m.pos[0];
+    EXPECT(!m.moving && gap >= lim.person_clearance_m, "stopped %.3f m from the person (>= %.2f)", gap,
+           lim.person_clearance_m);
+}
+
 static void test_warm_up(void)
 {
     interlock_limits_t lim;
@@ -368,6 +504,7 @@ int main(void)
     test_freshness();
     test_geometry();
     test_sessions();
+    test_person();
     test_warm_up();
     test_motion_all();
     return test_report();

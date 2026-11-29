@@ -8,6 +8,7 @@ The Python side is [`host/interlock_proto.py`](../host/interlock_proto.py).
 | 1 | M1 | Move command (32 B) and reply (28 B) |
 | 2 | M2 | `sent_us` timestamp; HEARTBEAT, RESET and STATUS messages; controller mode and fault in every reply. v1 messages are refused. |
 | 3 | M4 | **Planner session**: a `session` field in every host message and in the reply. Command 44 B, control 28 B, reply 36 B. v2 messages are refused. |
+| 3 | M7 | Still version 3; existing messages unchanged. **PRESENCE** message (type 7, 44 B) from a person sensor; verdicts `REJECT_PERSON` (16) and `PRESENCE_ACK` (17); fault `PERSON_IN_PATH` (5); telemetry grows from 84 to 104 B (person zone, separation distance). |
 
 ## Transport
 
@@ -31,6 +32,7 @@ The Python side is [`host/interlock_proto.py`](../host/interlock_proto.py).
 | 2 | HEARTBEAT | 28 B | its own | required (0 before a session exists) | "The planner is alive". Send every 50 ms. |
 | 3 | RESET | 28 B | shared with COMMAND | required while a session runs; opens one when stopped | Ask to leave the safe state |
 | 4 | STATUS | 28 B | none (read-only) | ignored | Read mode, fault, speed and worst loop period |
+| 7 | PRESENCE | 44 B | its own (the sensor's) | **not used**: a safety sensor is independent of the AI | Where a person is, or that the area is clear (M7). Send every 50 ms. |
 
 ## Planner sessions (v3)
 
@@ -90,6 +92,29 @@ Python: `struct.pack('<IHHIIQI', ...)`
 | 16 | 8 | `sent_us` | u64 | Sender's monotonic clock, µs |
 | 24 | 4 | `crc32` | u32 | CRC-32 of bytes 0–23 |
 
+### PRESENCE (44 bytes, M7)
+
+Python: `struct.pack('<IHHIIQ4fI', ...)`
+
+| Offset | Size | Field | Type | Meaning |
+|---|---|---|---|---|
+| 0 | 4 | `magic` | u32 | `0x4B434C49` |
+| 4 | 2 | `version` | u16 | `3` |
+| 6 | 2 | `type` | u16 | `7` |
+| 8 | 4 | `seq` | u32 | Strictly increasing, the sensor's own counter |
+| 12 | 4 | `present` | u32 | 1 = person detected, 0 = area clear (anything else is malformed) |
+| 16 | 8 | `sent_us` | u64 | Sensor's monotonic clock, µs (own freshness reference) |
+| 24 | 8 | `min_m[2]` | 2 × f32 | Footprint x_min, y_min (ignored when `present` = 0) |
+| 32 | 8 | `max_m[2]` | 2 × f32 | Footprint x_max, y_max |
+| 40 | 4 | `crc32` | u32 | CRC-32 of bytes 0–39 |
+
+The footprint must be finite, non-empty and within 1 m of the workspace. The person is assumed to
+fill the whole height of the cell. The sensor models a safety laser scanner: in a real cell it would
+be wired to the safety controller, not to the AI, so it has no planner session. **It can only add
+protection**: the fixed operator zone is enforced whatever it reports, and if it falls silent the
+controller keeps the last validated position (a person never silently disappears). Like the planner
+session, this is not authentication; see the scope note above.
+
 ## Reply (QNX → host, 36 bytes)
 
 Python: `struct.unpack('<IHHIffIHHII', ...)`
@@ -104,7 +129,7 @@ Python: `struct.unpack('<IHHIffIHHII', ...)`
 | 16 | 4 | `limit` | f32 | The limit it was compared with |
 | 20 | 4 | `validate_ns` | u32 | Time spent in the rule check, from `ClockCycles()` |
 | 24 | 2 | `mode` | u16 | Controller mode after handling: 0 NORMAL, 1 BRAKING, 2 SAFE_STOP, 0xFFFF unknown |
-| 26 | 2 | `fault` | u16 | Last fault: 0 NONE, 1 STARTUP, 2 ENABLE_TIMEOUT, 3 HEARTBEAT_LOST, 4 VALIDATOR_DOWN, 0xFFFF unknown |
+| 26 | 2 | `fault` | u16 | Last fault: 0 NONE, 1 STARTUP, 2 ENABLE_TIMEOUT, 3 HEARTBEAT_LOST, 4 VALIDATOR_DOWN, 5 PERSON_IN_PATH, 0xFFFF unknown |
 | 28 | 4 | `session` | u32 | The new session ID, only in the reply to the RESET that opened it; otherwise 0 |
 | 32 | 4 | `crc32` | u32 | CRC-32 of bytes 0–31 |
 
@@ -128,6 +153,8 @@ Python: `struct.unpack('<IHHIffIHHII', ...)`
 | 13 | `HEARTBEAT_ACK` | Heartbeat accepted and forwarded to the watchdog | ms late / 0 |
 | 14 | `STATUS_ACK` | Status reply | current speed m/s / worst loop period µs |
 | 15 | `REJECT_SESSION` | Not from the planner session that owns the robot (or no session yet) | the message's session ID / 0 |
+| 16 | `REJECT_PERSON` | The path comes within the protective separation distance of a person (M7) | separation distance needed at the move's peak speed, m / fixed clearance, m |
+| 17 | `PRESENCE_ACK` | Sensor report accepted and passed to the controller (M7) | — |
 
 ## Telemetry (M3): QNX → host, read-only
 
@@ -136,14 +163,14 @@ Python: `struct.unpack('<IHHIffIHHII', ...)`
 frame every 20 ms. Subscriptions expire after 10 s unless renewed; the host library renews every 2 s.
 Up to 4 subscribers.
 
-### TELEMETRY (84 bytes)
+### TELEMETRY (104 bytes)
 
-Python: `struct.unpack('<IHHIQHH3ffBBH3f3fIIII', ...)`
+Python: `struct.unpack('<IHHIQHH3ffBBH3f3fIII5fI', ...)`
 
 | Offset | Size | Field | Type | Meaning |
 |---|---|---|---|---|
 | 0 | 4 | `magic` | u32 | `0x4B434C49` |
-| 4 | 2 | `version` | u16 | `2` |
+| 4 | 2 | `version` | u16 | `3` |
 | 6 | 2 | `type` | u16 | `5` |
 | 8 | 4 | `seq` | u32 | Frame counter |
 | 12 | 8 | `qnx_time_us` | u64 | Target `CLOCK_MONOTONIC` |
@@ -153,13 +180,16 @@ Python: `struct.unpack('<IHHIQHH3ffBBH3f3fIIII', ...)`
 | 36 | 4 | `speed_mps` | f32 | Current speed along the path |
 | 40 | 1 | `moving` | u8 | Executing a move (including braking) |
 | 41 | 1 | `braking` | u8 | Braking |
-| 42 | 2 | `reserved` | u16 | 0 |
+| 42 | 2 | `person` | u16 | 1 = the controller is tracking a person (M7), else 0 |
 | 44 | 12 | `segment_start_m[3]` | 3 × f32 | Start of the current (or last) **approved** segment |
 | 56 | 12 | `segment_end_m[3]` | 3 × f32 | End of that segment |
 | 68 | 4 | `moves_executed` | u32 | Completed moves |
 | 72 | 4 | `period_max_us` | u32 | Worst control-loop period so far |
 | 76 | 4 | `overruns` | u32 | Loop periods over 1.5 ms |
-| 80 | 4 | `crc32` | u32 | CRC-32 of bytes 0–79 |
+| 80 | 8 | `person_min_m[2]` | 2 × f32 | Person footprint x_min, y_min, as the **controller** has it (M7) |
+| 88 | 8 | `person_max_m[2]` | 2 × f32 | x_max, y_max |
+| 96 | 4 | `separation_m` | f32 | Protective separation distance at the current speed (M7) |
+| 100 | 4 | `crc32` | u32 | CRC-32 of bytes 0–99 |
 
 If the controller is unreachable, frames carry mode and fault `0xFFFF` (unknown).
 
@@ -178,8 +208,10 @@ Defined in [`interlock_ipc.h`](../qnx/include/interlock_ipc.h).
 |---|---|---|---|
 | `EVALUATE` (`_IO_MAX+1`) | gateway → validator | MsgSend | The raw datagram, unchanged; reply is the 32-byte wire reply |
 | `EXECUTE` (`_IO_MAX+2`) | validator → controller | MsgSend | Target and duration; reply is ACCEPT, BUSY or SAFE_STATE |
-| `STATUS` (`_IO_MAX+3`) | validator, monitor, telemetry → controller | MsgSend | Reply: mode, fault, position, speed, moving/braking, current approved segment, enable age, loop period statistics |
+| `STATUS` (`_IO_MAX+3`) | validator, monitor, telemetry → controller | MsgSend | Reply: mode, fault, position, speed, moving/braking, current approved segment, enable age, loop period statistics, person zone and separation distance (M7) |
 | `RESET` (`_IO_MAX+4`) | validator → controller | MsgSend | Reply: ACCEPT or SAFE_STATE |
+| `STATS_RESET` (`_IO_MAX+5`) | interlock_ctl → controller | MsgSend | Zero the loop timing statistics |
+| `PRESENCE` (`_IO_MAX+6`) | validator → controller | MsgSend | A validated person-sensor report (M7); the controller owns the person zone like it owns the position |
 | `TICK` pulse | timer → controller (1 kHz), watchdog (100 Hz) | pulse | — |
 | `ENABLE` pulse | watchdog → controller | pulse | Sent every 10 ms while healthy |
 | `FAULT` pulse | watchdog → controller | pulse | value = fault reason |

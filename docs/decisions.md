@@ -230,3 +230,30 @@ planner stopped. Sessions close that class of accident at almost no cost, and ty
 the safe-stop cycle means ownership can only change while the robot is stopped. The check runs
 before the sequence check, so strangers cannot disturb the owner's numbering. It is not
 authentication, and we say so.
+
+### D36. The person sensor is independent of the planner, and can only add protection (M7)
+**Decision:** PRESENCE messages carry their own sequence numbers and freshness reference and need
+no planner session. A report can add a person zone or clear it; it can never relax the fixed
+operator zone, and a silent sensor never clears a person.
+**Alternatives:** send person positions through the planner (the AI would be in the safety path);
+require a planner session (a planner crash would blind the robot to people).
+**Why:** in a real cell a safety scanner is wired to the safety controller, not to the AI. Keeping
+the sensor separate means a misbehaving AI cannot hide a person, and a misbehaving sensor cannot
+make the robot less safe than it was before M7.
+
+### D37. The same separation rule, checked twice at two speeds (M7)
+**Decision:** the validator checks the whole path at the move's peak speed; the controller checks
+the remaining path at the current speed on every 1 ms tick.
+**Alternatives:** controller only (every move near a standing person would start and then brake);
+validator only (a person who steps in mid-move would not be noticed).
+**Why:** the validator's check at peak speed means a standing person never triggers a stop on an
+accepted move (no false stops, measured in M7 P4). The controller's check catches a person who
+steps in, without waiting for any other process.
+
+### D38. Studio's Reset restarts a killed validator (M5, Nov 29)
+**Decision:** if Reset gets `REJECT_UNAVAILABLE`, Studio starts `interlock_validator` again on the
+target over SSH and retries until QNX answers. The separate "Restart validator" button was removed.
+**Alternatives:** keep the button (one more step to explain in a 3-minute demo); restart
+automatically from QNX itself (would hide the fault we want to demonstrate).
+**Why:** the safety behaviour is unchanged (the robot stops and every command fails closed while
+the validator is down); recovery stays a deliberate operator action, in one button.

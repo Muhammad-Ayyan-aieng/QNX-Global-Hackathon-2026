@@ -28,10 +28,10 @@ live**. Next to the robot cell and the mission controls, the dashboard now has:
 
 | Part | File | Job |
 |---|---|---|
-| Fault injector | [studio_faults.py](../../host/studio_faults.py) | AI goes silent · kill / restart validator · CPU hog at a chosen QNX priority · stale command · second program · fuzz burst. Each reports QNX's reaction; for stops, the time from fault to BRAKING/SAFE_STOP as seen in telemetry. |
+| Fault injector | [studio_faults.py](../../host/studio_faults.py) | AI goes silent · kill validator (Reset starts it again) · CPU hog at a chosen QNX priority · stale command · second program · fuzz burst. Each reports QNX's reaction; for stops, the time from fault to BRAKING/SAFE_STOP as seen in telemetry. |
 | QNX timing poller | `QnxStats` in the same file | `interlock_ctl stats` over SSH every 2 s → `qnxstats` event → histogram in the browser |
-| Evidence loader | `load_evidence()` | Reads `results/m4_*.json` and `m4_load.csv` |
-| Studio endpoints | [studio.py](../../host/studio.py) | `POST /api/fault`, `POST /api/stats-reset`, `GET /api/evidence` |
+| Evidence loader | `load_evidence()` | Reads `results/m4_*.json`, `m4_load.csv` and (since M7) `m7_person.json` |
+| Studio endpoints | [studio.py](../../host/studio.py) | `POST /api/fault`, `GET /api/evidence` |
 | Page | [web/index.html](../../host/web/index.html) | Tabs: **Mission · Fault injection · Evidence**; mission and fault status lines (buttons lock while busy); log-scaled histogram; evidence tables |
 | Dashboard check | [m5_check.py](../../host/m5_check.py) | Drives Studio over HTTP + SSE like a browser: S1 endpoints · S2 histogram · S3 scripted mission · S4 refused faults · S5 AI silent · S6 validator kill · S7 CPU hog · S8 local-AI mission |
 
@@ -58,6 +58,10 @@ tools. No new dependencies.
 | A local-AI mission's first move got `REJECT_SESSION` | The model took 72 s to plan on a busy CPU; meanwhile the robot stopped, ending the session | Missions now re-check readiness (and re-open a session) **after** planning |
 | "Second program" check failed (its heartbeats were acknowledged) | The test ran while the robot was stopped, when pre-session heartbeats are **correctly** accepted | The check first makes sure the planner owns the robot |
 | Noisy "Broken pipe" tracebacks | A browser or client disconnected mid-reply | Ignored quietly in the server |
+| *Nov 29:* Reset refused right after Studio started | Studio started with the AI heartbeat off | Studio starts the heartbeat with itself; QNX still powers up in SAFE_STOP and needs Reset |
+| *Nov 29:* fault buttons unlocked early, then "another fault is still running" | The page unlocked on the first result, but the CPU hog and the person keep running for seconds | The server sends `fault_done` when a fault has really finished; the page waits for it |
+| *Nov 29:* CPU hog reported a 1.4 s worst loop period | It showed the controller's worst period since start-up, including an earlier VM pause | The statistics are reset when the hog starts; the result is the worst period **during** the load (2.7–3.5 ms) |
+| *Nov 29:* the Fault tab and the Evidence tables did not fit at 1366×768 | Too many controls; tables could not wrap | Compact layout checked at 1920×1080, 1536×864 and 1366×768 (no page scroll, no sideways scroll); Restart validator removed: Reset starts a killed validator again |
 
 ## 7. Results
 

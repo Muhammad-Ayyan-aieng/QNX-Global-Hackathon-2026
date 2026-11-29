@@ -70,6 +70,11 @@ static int format_report(char *buf, size_t size)
         snprintf(age_buf, sizeof(age_buf), "%u ms ago", (unsigned)s.enable_age_ms);
         enable_age = age_buf;
     }
+    char person[96] = "none detected";
+    if (s.person_present) {
+        snprintf(person, sizeof(person), "x %.2f..%.2f, y %.2f..%.2f",
+                 s.person_min_m[0], s.person_max_m[0], s.person_min_m[1], s.person_max_m[1]);
+    }
     return snprintf(buf, size,
         "Interlock RT status\n"
         "  mode           : %s\n"
@@ -77,12 +82,15 @@ static int format_report(char *buf, size_t size)
         "  position (m)   : %.3f %.3f %.3f\n"
         "  speed (m/s)    : %.3f%s\n"
         "  last ENABLE    : %s (timeout %u ms)\n"
+        "  person (M7)    : %s\n"
+        "  separation     : %.3f m needed at the current speed\n"
         "  moves executed : %llu\n"
         "  control loop   : %llu ticks, period last %.3f ms, min %.3f ms, max %.3f ms, overruns %u\n",
         interlock_mode_name(s.mode), interlock_fault_name(s.fault),
         s.position_m[0], s.position_m[1], s.position_m[2],
         s.speed_mps, s.moving ? " (moving)" : "",
         enable_age, INTERLOCK_ENABLE_TIMEOUT_MS,
+        person, s.separation_m,
         (unsigned long long)s.moves_executed,
         (unsigned long long)s.ticks,
         s.period_last_ns / 1e6, s.period_min_ns / 1e6, s.period_max_ns / 1e6,

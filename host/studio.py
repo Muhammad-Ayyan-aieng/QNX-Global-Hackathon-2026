@@ -21,7 +21,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from interlock_proto import Heartbeat, Session, TelemetryClient
+from interlock_proto import Heartbeat, PresenceSensor, Session, TelemetryClient
 from mission import Mission
 from planner import (DEFAULT_TASK, HOME, LOCATIONS, OPERATOR_ZONE, WORKSPACE, ClaudePlanner,
                      OllamaPlanner, make_planner)
@@ -70,8 +70,13 @@ class Studio:
         self._last_tel = 0.0
         self.telemetry = TelemetryClient(qnx_host, on_frame=self._on_frame)
         self.telemetry.start()
+        self.sensor = PresenceSensor(qnx_host)               # M7: simulated person scanner, 20 Hz
+        self.sensor.start()                                  # reports "area clear" until a person is placed
         self.faults = FaultInjector(self)                    # M4 faults, live (M5)
         self.qnxstats = QnxStats(qnx_host, self.hub.publish)  # loop histogram from QNX
+        # Studio is the planner, so it is alive from the start. QNX still powers up in
+        # SAFE_STOP and moves only after an explicit Reset.
+        self.heartbeat.start()
 
     # ---------------------------------------------------------------- events
     def _on_frame(self, f):
@@ -84,6 +89,7 @@ class Studio:
                           "braking": f.braking, "segment_start": f.segment_start,
                           "segment_end": f.segment_end, "moves": f.moves_executed,
                           "period_max_us": f.period_max_us, "overruns": f.overruns,
+                          "person": f.person, "separation": f.separation_m,   # QNX's view (M7)
                           "heartbeat": self.heartbeat_on()})
 
     def emit(self, kind: str, data: dict):
@@ -106,7 +112,7 @@ class Studio:
             "locations": LOCATIONS, "default_task": DEFAULT_TASK,
             "planners": {"ollama": {"available": ook, "note": owhy},
                          "claude": {"available": ok, "note": why},
-                         "scripted": {"available": True, "note": "repeatable, no network"},
+                         "scripted": {"available": True, "note": "repeatable, no network; waits for a person to step away"},
                          "adversarial": {"available": True, "note": "random unsafe proposals"}},
             "heartbeat": self.heartbeat_on(), "running": self.running(),
         }
@@ -138,8 +144,31 @@ class Studio:
         self.emit("log", {"text": "AI heartbeat " + ("started" if on else "STOPPED (simulated AI crash)")})
         return {"ok": True, "heartbeat": self.heartbeat_on()}
 
+    def place_person(self, zone) -> dict:
+        """Move the simulated person (zone = [x0, y0, x1, y1]) or clear the area (None)."""
+        if zone is not None:
+            try:
+                x0, y0, x1, y1 = (float(v) for v in zone)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "zone must be [x_min, y_min, x_max, y_max]"}
+            zone = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        self.sensor.set(zone)
+        r = self.sensor.report_once()          # do not wait for the next 50 ms period
+        return {"ok": bool(r and r.verdict == "PRESENCE_ACK"), "verdict": r.verdict if r else "TIMEOUT"}
+
     def reset(self) -> dict:
         r = self.session.reset()
+        if r and r.verdict == "REJECT_UNAVAILABLE":
+            # The validator is down (e.g. after the "Kill validator" fault): start it again on
+            # QNX and retry until it has registered and the watchdog sees it alive.
+            self.emit("log", {"text": "the validator is not running: starting it again on QNX…"})
+            self.faults.restart_validator()
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                time.sleep(0.4)
+                r = self.session.reset()
+                if r and r.verdict != "REJECT_UNAVAILABLE":
+                    break
         out = {"verdict": r.verdict if r else "TIMEOUT", "mode": r.mode if r else "?",
                "fault": r.fault if r else "?"}
         self.emit("reset", out)
@@ -218,9 +247,8 @@ def make_handler(studio: Studio):
                 self._json(studio.reset())
             elif self.path == "/api/fault":
                 self._json(studio.faults.run(str(body.get("kind", "")), body.get("params") or {}))
-            elif self.path == "/api/stats-reset":
-                threading.Thread(target=studio.qnxstats.reset, daemon=True).start()
-                self._json({"ok": True})
+            elif self.path == "/api/person":
+                self._json(studio.place_person(body.get("zone")))
             else:
                 self.send_error(404)
 

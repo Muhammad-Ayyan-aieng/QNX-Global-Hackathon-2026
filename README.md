@@ -13,13 +13,45 @@ behaving.
 
 QNX Global Hackathon 2026 entry, **Robotics & Medical** category.
 
-> **Status: Milestones 0–5 complete.** Six QNX processes (watchdog, controller, validator, gateway,
+```mermaid
+flowchart LR
+    subgraph HOST["Host PC: untrusted"]
+        AI["AI planner<br/>local model, Claude, scripted"]
+        SENSOR["Person sensor<br/>simulated safety scanner"]
+        STUDIO["Interlock Studio<br/>browser view"]
+    end
+    subgraph QNX["QNX 8.0 target: separate processes, native message passing"]
+        GW["gateway, prio 30<br/>network edge"]
+        VAL["validator, prio 40<br/>every safety rule, about 1 µs"]
+        CTL["controller, prio 50<br/>1 kHz loop, owns the robot,<br/>brakes on its own"]
+        WD["watchdog, prio 60<br/>AI alive? validator alive?"]
+        TEL["telemetry, prio 20"]
+        MON["resource manager<br/>cat /dev/interlock"]
+    end
+    AI -- "proposed move, heartbeat (UDP)" --> GW
+    SENSOR -- "where a person is (UDP)" --> GW
+    GW -- "MsgSend" --> VAL
+    VAL -- "EXECUTE, only if every rule passes" --> CTL
+    VAL -- "heartbeat pulse" --> WD
+    WD -- "ENABLE pulse every 10 ms<br/>no pulse: the robot brakes" --> CTL
+    CTL -- "STATUS" --> TEL
+    CTL -- "STATUS" --> MON
+    TEL -- "robot state, 50 Hz" --> STUDIO
+```
+
+**The AI only proposes. QNX decides, executes only what it approved, and stops the robot when
+anything (the AI, a safety process, or a person stepping in) makes a move unsafe.**
+
+> **Status: Milestones 0–5 and 7 complete.** Six QNX processes (watchdog, controller, validator, gateway,
 > telemetry, resource manager) run on QNX 8.0 (x86_64, QEMU/KVM). AI planners, including a **live
 > local AI model** (Ollama `qwen2.5:3b`), drive a simulated arm through Interlock, shown live in the
 > browser (Interlock Studio). Results on the target: 13/13 rule scenarios, 23/23 fail-safe checks,
 > 17/17 planner-mission checks with the local AI (robot on approved segments in every telemetry frame,
-> up to 9,714 per run), plus repeated fault injection, fuzzing and CPU-load experiments (M4). Host
-> unit tests: 79/79. Protocol v3 binds the robot to one planner session.
+> up to 9,714 per run), plus repeated fault injection, fuzzing and CPU-load experiments (M4), and
+> 16/16 Studio checks (M5). Host unit tests: 102/102. Protocol v3 binds the robot to one planner
+> session. **M7:** a person-detection sensor feeds speed and separation monitoring: the QNX
+> controller brakes on its own when a person steps into the robot's path, 18/18 checks
+> ([M7](docs/milestones/M7-person-safety.md)).
 
 ### What it does on QNX 8.0 (measured)
 
@@ -52,6 +84,7 @@ Interlock RT status
 | Power-up | Starts in SAFE_STOP; needs a live AI heartbeat and an explicit RESET |
 | A second program (e.g. a forgotten window) sends commands, RESETs, heartbeats | Refused (`REJECT_SESSION`); the robot still stops when the real planner goes silent |
 | Planner missions (pick → inspect → pack) | Too-fast and through-the-zone moves rejected; the planner re-plans (slower, detour); in 1,222 telemetry frames the robot was never off an approved segment |
+| A person steps in front of a full-speed move (M7) | The QNX controller brakes on its own **0.2–1.1 ms** after the sensor report (20/20 trials) and stops 0.18 m from the person; in all 500 telemetry frames the robot kept the 0.10 m clearance. Moves that would pass too close are refused (`REJECT_PERSON`) at their own speed, with no false stops. |
 | A live local AI (Ollama, CPU) plans the mission | Its own unscripted mistakes were rejected: an invented location **inside the operator zone** (`REJECT_KEEPOUT`) and 11.5-day move durations (`REJECT_DURATION`). 0 invariant violations in 9,714 and 6,845 frames. |
 | Fault injection, repeated (M4) | AI heartbeat loss ×20: detected at 201–210 ms, braking 0.0–0.1 ms later. Validator kill ×10 (two runs): braking 3.6–18.8 ms after the kill. |
 | 3,000 fuzzed messages · 100 random safe moves | **0** unsafe or garbage messages accepted, 0 crashes · **0** false rejections |
@@ -60,6 +93,24 @@ Interlock RT status
 Timings are observed in QEMU nested inside WSL2, not hard real-time guarantees. We measured
 that environment's own jitter (worst 1 ms loop period 5.67 ms; guest clock 7–9 % off the host)
 and report it openly in [testing](docs/testing.md#5-how-to-read-the-timing-numbers).
+
+## Safety concepts and standards
+
+Interlock RT is a software prototype, **not a certified safety system**. Its design follows
+ideas from the standards that govern real machines, so a safety engineer can see what each part is
+for and what a real deployment would still need:
+
+| Standard (scope) | Concept | Where Interlock RT applies it |
+|---|---|---|
+| **IEC 60204-1** (electrical equipment of machines) | Stop categories; no unexpected restart | Every fault is a **category 1 stop**: the controller brakes under control along the approved path, then holds `SAFE_STOP`. It powers up in `SAFE_STOP` and moves again only after a deliberate RESET while healthy. |
+| **ISO 10218-1/-2** (industrial robots and robot systems) | Protective stop; limits on speed, workspace and restricted space | Speed and acceleration derived and limited by QNX, not taken from the AI; workspace bounds; operator keep-out zone checked along the whole path. |
+| **ISO/TS 15066** (collaborative robots) | Speed and separation monitoring, protective separation distance | M7: S = v·T_r + v²/2a + C; the validator refuses moves within S of a person and the controller brakes on its own in motion. The person's own speed and sensor uncertainty are not yet in S ([details](docs/safety_rules.md#speed-and-separation-rule-11b-and-the-controller-check-m7)). |
+| **IEC 61508 / ISO 13849** (functional safety) | Independent safety function; de-energise to trip; diagnostics | The checker is a separate process from anything the AI runs; the robot moves only while ENABLE pulses keep arriving (a dead watchdog, validator or AI stops it); the validator fails closed. |
+| **IEC 61784-3** (safety communication over an untrusted "black channel") | CRC, sequence number, timeout, timestamp, source identification | CRC-32 on every message, strictly increasing sequence numbers, a 200 ms heartbeat timeout, freshness checking without synchronised clocks, and a planner session ID. |
+
+What a real deployment would still need: certified hardware and a safety PLC or safety-rated
+controller, joint-level kinematics, authenticated messages, a certified person sensor, and a formal
+risk assessment and verification.
 
 ## Documentation
 
@@ -73,7 +124,8 @@ milestone), [architecture](docs/architecture.md), [technology stack](docs/tech-s
 **New to QNX?** The [codelab](codelab/README.md) takes you from a Windows PC to a QNX 8.0 target in QEMU
 running your own message-passing server, a 1 ms timer-pulse loop and a resource manager.
 
-**Complete illustrated guide:** [docs/Interlock_RT_Guide.pdf](docs/Interlock_RT_Guide.pdf).
+**Illustrated guide:** [docs/Interlock_RT_Guide.pdf](docs/Interlock_RT_Guide.pdf) (snapshot of
+November 24: milestones 0–5; person safety is in [M7](docs/milestones/M7-person-safety.md)).
 
 ## Architecture
 
@@ -91,6 +143,7 @@ planner ─UDP cmd/reset/status──►  gateway (30) ──MsgSend──► va
                                     telemetry (20): 50 Hz robot state ──UDP──► Interlock Studio (browser)
 
 planners (host): claude (real AI, not told the limits) · scripted (repeatable) · adversarial (random)
+person sensor (host, M7): PRESENCE 20 Hz ─UDP─► gateway ─► validator ─MsgSend─► controller (checks every tick)
 ```
 
 * **Separate processes, separate address spaces,** connected only by QNX native message passing
@@ -107,7 +160,7 @@ planners (host): claude (real AI, not told the limits) · scripted (repeatable) 
 
 | File | QNX-specific functionality |
 |---|---|
-| [qnx/src/interlock_controller.c](qnx/src/interlock_controller.c) | `name_attach`; 1 kHz `timer_create` + `SIGEV_PULSE` loop; ENABLE/FAULT pulses; `MsgReceive`/`MsgReply` for EXECUTE/STATUS/RESET; loop period measured with `ClockCycles()` |
+| [qnx/src/interlock_controller.c](qnx/src/interlock_controller.c) | `name_attach`; 1 kHz `timer_create` + `SIGEV_PULSE` loop; ENABLE/FAULT pulses; `MsgReceive`/`MsgReply` for EXECUTE/STATUS/RESET/PRESENCE; speed and separation check on every tick (M7); loop period measured with `ClockCycles()` |
 | [qnx/src/interlock_watchdog.c](qnx/src/interlock_watchdog.c) | 100 Hz timer pulse; `MsgSendPulse` ENABLE/FAULT; liveness by PING pulse (fails when a process's channel is destroyed); priority 60 |
 | [qnx/src/interlock_validator.c](qnx/src/interlock_validator.c) | `MsgReceive`/`MsgReply` server and `MsgSend` client; heartbeat forwarding by pulse; `ClockCycles()` + `SYSPAGE_ENTRY(qtime)` timing |
 | [qnx/src/interlock_gateway.c](qnx/src/interlock_gateway.c) | `name_open`, `MsgSend`, fail-closed reconnection, QNX `libsocket` |
@@ -125,7 +178,7 @@ See [docs/qnx_setup.md](docs/qnx_setup.md) for the full environment setup.
 
 ```bash
 # 1. host unit tests (plain gcc, no QNX needed)
-make -C qnx test                         # 79/79
+make -C qnx test                         # 102/102
 
 # 2. build all six QNX programs
 source ~/qnx800/qnxsdp-env.sh
@@ -138,6 +191,7 @@ bash scripts/deploy.sh <qnx-ip>
 bash scripts/run_milestone1.sh <qnx-ip>  # 13 rule scenarios
 bash scripts/run_milestone2.sh <qnx-ip>  # fail-safe scenarios + logs + cat /dev/interlock
 bash scripts/run_milestone3.sh <qnx-ip> --ollama   # planner missions + live local AI + telemetry invariant
+bash scripts/run_milestone7.sh <qnx-ip>  # a person steps into the robot's path (stop Studio first)
 
 # 5. Interlock Studio: simulator, fault-injection buttons (M4) and evidence view in the browser
 ~/interlock-venv/bin/python host/studio.py <qnx-ip>      # then open http://localhost:8080

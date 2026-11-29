@@ -1,0 +1,64 @@
+[82039410.7 ms] STOPPED after braking 241.8 ms over 0.0295 m at (-0.112, -0.096, 0.236) -> SAFE_STOP
+[82058521.9 ms] PERSON detected at x -0.40..-0.30 y 0.20..0.30
+[82073035.8 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82073036.6 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82073520.7 ms] STOPPED after braking 484.0 ms over 0.1173 m at (0.121, -0.350, 0.300) -> SAFE_STOP
+[82078697.1 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82078697.6 ms] FAULT PERSON_IN_PATH while moving at 0.485 m/s -> BRAKING
+[82079181.6 ms] STOPPED after braking 484.0 ms over 0.1176 m at (0.120, -0.350, 0.300) -> SAFE_STOP
+[82084359.9 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82084360.7 ms] FAULT PERSON_IN_PATH while moving at 0.482 m/s -> BRAKING
+[82084842.8 ms] STOPPED after braking 482.1 ms over 0.1163 m at (0.124, -0.350, 0.300) -> SAFE_STOP
+[82090036.9 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82090037.8 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82090520.7 ms] STOPPED after braking 482.9 ms over 0.1169 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82095718.4 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82095718.7 ms] FAULT PERSON_IN_PATH while moving at 0.485 m/s -> BRAKING
+[82096202.7 ms] STOPPED after braking 484.1 ms over 0.1174 m at (0.121, -0.350, 0.300) -> SAFE_STOP
+[82101378.0 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82101378.6 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82101862.6 ms] STOPPED after braking 484.0 ms over 0.1172 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82107035.4 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82107035.6 ms] FAULT PERSON_IN_PATH while moving at 0.485 m/s -> BRAKING
+[82107519.8 ms] STOPPED after braking 484.2 ms over 0.1174 m at (0.121, -0.350, 0.300) -> SAFE_STOP
+[82112700.5 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82112700.7 ms] FAULT PERSON_IN_PATH while moving at 0.482 m/s -> BRAKING
+[82113182.0 ms] STOPPED after braking 481.2 ms over 0.1163 m at (0.124, -0.350, 0.300) -> SAFE_STOP
+[82118380.7 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82118381.8 ms] FAULT PERSON_IN_PATH while moving at 0.483 m/s -> BRAKING
+[82118864.7 ms] STOPPED after braking 483.0 ms over 0.1168 m at (0.123, -0.350, 0.300) -> SAFE_STOP
+[82124056.5 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82124056.7 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82124539.7 ms] STOPPED after braking 483.0 ms over 0.1169 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82129734.7 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82129735.8 ms] FAULT PERSON_IN_PATH while moving at 0.486 m/s -> BRAKING
+[82130220.7 ms] STOPPED after braking 484.9 ms over 0.1181 m at (0.119, -0.350, 0.300) -> SAFE_STOP
+[82135422.8 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82135423.7 ms] FAULT PERSON_IN_PATH while moving at 0.483 m/s -> BRAKING
+[82135906.7 ms] STOPPED after braking 483.0 ms over 0.1167 m at (0.123, -0.350, 0.300) -> SAFE_STOP
+[82141097.7 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82141098.7 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82141581.7 ms] STOPPED after braking 483.0 ms over 0.1169 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82146782.9 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82146783.7 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82147266.7 ms] STOPPED after braking 483.0 ms over 0.1169 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82152461.5 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82152461.7 ms] FAULT PERSON_IN_PATH while moving at 0.483 m/s -> BRAKING
+[82152943.7 ms] STOPPED after braking 481.9 ms over 0.1164 m at (0.124, -0.350, 0.300) -> SAFE_STOP
+[82158118.8 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82158119.6 ms] FAULT PERSON_IN_PATH while moving at 0.485 m/s -> BRAKING
+[82158603.6 ms] STOPPED after braking 484.0 ms over 0.1174 m at (0.121, -0.350, 0.300) -> SAFE_STOP
+[82163775.7 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82163776.7 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82164260.6 ms] STOPPED after braking 483.9 ms over 0.1172 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82169441.4 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82169441.8 ms] FAULT PERSON_IN_PATH while moving at 0.483 m/s -> BRAKING
+[82169923.7 ms] STOPPED after braking 481.9 ms over 0.1164 m at (0.124, -0.350, 0.300) -> SAFE_STOP
+[82175084.6 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82175085.0 ms] FAULT PERSON_IN_PATH while moving at 0.484 m/s -> BRAKING
+[82175567.7 ms] STOPPED after braking 482.6 ms over 0.1169 m at (0.122, -0.350, 0.300) -> SAFE_STOP
+[82180764.0 ms] PERSON detected at x 0.30..0.40 y -0.45..-0.25
+[82180764.8 ms] FAULT PERSON_IN_PATH while moving at 0.483 m/s -> BRAKING
+[82181247.7 ms] STOPPED after braking 482.9 ms over 0.1168 m at (0.123, -0.350, 0.300) -> SAFE_STOP
+[82181271.8 ms] PERSON detected at x -0.40..-0.30 y 0.20..0.30
+[82188848.1 ms] PERSON detected at x -0.40..-0.30 y 0.20..0.30

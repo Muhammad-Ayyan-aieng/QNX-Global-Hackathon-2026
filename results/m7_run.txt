@@ -1,0 +1,49 @@
+P1  sensor heard without a planner session; telemetry shows the person
+  [PASS] PRESENCE_ACK with no planner session  - PRESENCE_ACK
+  [PASS] QNX telemetry reports the person  - (-0.4000000059604645, 0.20000000298023224, -0.30000001192092896, 0.30000001192092896)
+P2  bad sensor reports are refused
+  [PASS] replayed report -> REJECT_SEQUENCE  - REJECT_SEQUENCE
+  [PASS] corrupted report -> REJECT_CRC  - REJECT_CRC
+  [PASS] 300 ms late report -> REJECT_STALE  - REJECT_STALE
+  [PASS] empty zone (min > max) -> REJECT_MALFORMED  - REJECT_MALFORMED
+P3  moves judged at their own peak speed
+  [PASS] planner session ready
+  [PASS] fast move ending 0.15 m from the person -> REJECT_PERSON  - REJECT_PERSON (needs 0.267 m)
+  [PASS] move into the person -> REJECT_PERSON  - REJECT_PERSON
+P4  no false stops: slow move past the standing person
+  [PASS] slow move on the same path accepted  - ACCEPT (needs 0.194 m)
+  [PASS] ...and it ran to the end, robot still NORMAL  - NORMAL at (-0.15, 0.25, 0.3)
+P5  a person steps in front of a full-speed move (20 trials)
+    trial 1: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.466, 'detect_ms': 19.5, 'stop_gap_m': 0.179, 'min_gap_m': 0.179, 'frames': 25}
+    trial 2: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.468, 'detect_ms': 18.2, 'stop_gap_m': 0.18, 'min_gap_m': 0.18, 'frames': 25}
+    trial 3: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.468, 'detect_ms': 13.8, 'stop_gap_m': 0.176, 'min_gap_m': 0.176, 'frames': 25}
+    trial 4: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.467, 'detect_ms': 16.8, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 5: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.47, 'detect_ms': 16.4, 'stop_gap_m': 0.179, 'min_gap_m': 0.179, 'frames': 25}
+    trial 6: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.468, 'detect_ms': 17.0, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 7: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.466, 'detect_ms': 19.9, 'stop_gap_m': 0.179, 'min_gap_m': 0.179, 'frames': 25}
+    trial 8: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.468, 'detect_ms': 14.2, 'stop_gap_m': 0.176, 'min_gap_m': 0.176, 'frames': 25}
+    trial 9: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.47, 'detect_ms': 13.4, 'stop_gap_m': 0.177, 'min_gap_m': 0.177, 'frames': 25}
+    trial 10: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.466, 'detect_ms': 17.4, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 11: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.467, 'detect_ms': 18.9, 'stop_gap_m': 0.181, 'min_gap_m': 0.181, 'frames': 25}
+    trial 12: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.472, 'detect_ms': 11.2, 'stop_gap_m': 0.177, 'min_gap_m': 0.177, 'frames': 25}
+    trial 13: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.468, 'detect_ms': 15.9, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 14: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.473, 'detect_ms': 10.7, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 15: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.469, 'detect_ms': 13.2, 'stop_gap_m': 0.176, 'min_gap_m': 0.176, 'frames': 25}
+    trial 16: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.47, 'detect_ms': 16.4, 'stop_gap_m': 0.179, 'min_gap_m': 0.179, 'frames': 25}
+    trial 17: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.466, 'detect_ms': 19.6, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 18: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.47, 'detect_ms': 12.9, 'stop_gap_m': 0.176, 'min_gap_m': 0.176, 'frames': 25}
+    trial 19: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.474, 'detect_ms': 8.6, 'stop_gap_m': 0.178, 'min_gap_m': 0.178, 'frames': 25}
+    trial 20: {'report': 'PRESENCE_ACK', 'speed_at_brake': 0.474, 'detect_ms': 8.6, 'stop_gap_m': 0.177, 'min_gap_m': 0.177, 'frames': 25}
+  [PASS] every trial: QNX braked on its own (PERSON_IN_PATH) and stopped  - 20/20
+  [PASS] every telemetry frame kept >= 0.10 m from the person  - closest 0.176 m over 500 frames
+    braking seen in telemetry 9-20 ms after the report (median 16 ms; includes the 20 ms telemetry period); stopped 0.176-0.181 m away
+P6  recovery
+  [PASS] RESET after the protective stop
+  [PASS] person still there: move into them refused  - REJECT_PERSON
+  [PASS] person left: the fast move is accepted  - ACCEPT
+P7  the sensor can only add protection
+  [PASS] area clear, fixed operator zone still enforced  - REJECT_KEEPOUT
+P8  /dev/interlock
+  [PASS] person line in /dev/interlock  - person (M7)    : x -0.40..-0.30, y 0.20..0.30
+
+18/18 checks passed

@@ -27,7 +27,7 @@ which technologies we used, and why we chose them.
 | [Testing](testing.md) | How we test, on the host and on QNX, and the results |
 | [Video script](video_script.md) | Shot list, narration and checklist for the demo video |
 | [Codelab](../codelab/README.md) | Bonus-prize tutorial: QNX 8.0 on Windows, from zero to message passing, timer pulses and a resource manager |
-| [Complete guide (PDF)](Interlock_RT_Guide.pdf) | Everything in one document: how it works, every screen and button with screenshots |
+| [Illustrated guide (PDF)](Interlock_RT_Guide.pdf) | How it works, every screen and button with screenshots, in one document (snapshot of November 24: milestones 0–5; see [M7](milestones/M7-person-safety.md) for person safety) |
 
 ## Milestones
 
@@ -39,6 +39,7 @@ which technologies we used, and why we chose them.
 | M3 | [Robot simulator and AI planner](milestones/M3-simulator-and-planner.md) | ✅ Done (Nov 23) |
 | M4 | [Fault injection and real-time evidence](milestones/M4-fault-injection-and-evidence.md) | ✅ Done (Nov 23) |
 | M5 | [Dashboard and product polish](milestones/M5-dashboard.md) | ✅ Done (Nov 23) |
+| M7 | [Person safety (speed and separation)](milestones/M7-person-safety.md) | ✅ Done (Nov 29) |
 | M6 | [Submission](milestones/M6-submission.md) | Planned (Dec 10–15) |
 
 ## Conventions used in these docs

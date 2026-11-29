@@ -20,6 +20,7 @@ import json
 import math
 import os
 import random
+import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -113,6 +114,11 @@ class ScriptedPlanner:
                           "go round the operator zone")
             return Plan([detour, Move(failed.target, 2500, failed.label, "then continue")] + rest,
                         "detour round the operator zone", self.name)
+        if rej.verdict == "REJECT_PERSON":
+            # A person is near the path: wait for them to move away, then retry
+            # (the mission gives up after its re-plan limit).
+            time.sleep(2.0)
+            return Plan([failed] + rest, "a person is in the way: waited 2 s, retrying", self.name)
         return Plan([], f"no recovery for {rej.verdict}", self.name)
 
 

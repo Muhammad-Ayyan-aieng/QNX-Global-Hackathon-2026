@@ -215,6 +215,12 @@ int main(int argc, char *argv[])
         if (ctrl_ok) {
             memcpy(state.position_m, st.position_m, sizeof(state.position_m));
             state.controller_mode = st.mode;   /* SAFE_STOP ends the planner session */
+            /* M7: the person zone is the controller's, like the position. */
+            state.person_present = (int)st.person_present;
+            for (int i = 0; i < 2; i++) {
+                state.person.min[i] = st.person_min_m[i];
+                state.person.max[i] = st.person_max_m[i];
+            }
         }
 
         const uint64_t now_us = interlock_now_us();
@@ -229,6 +235,19 @@ int main(int argc, char *argv[])
         uint32_t new_session = 0;   /* revealed only in the reply that opens it */
         if (d.verdict == INTERLOCK_HEARTBEAT_ACK) {
             forward_heartbeat(d.seq);
+        } else if (d.verdict == INTERLOCK_PRESENCE_ACK) {
+            /* M7: pass the validated sensor report to the controller, which
+             * owns the person zone and checks it every 1 ms. */
+            interlock_ipc_presence_t pr;
+            memset(&pr, 0, sizeof(pr));
+            pr.type    = INTERLOCK_IPC_PRESENCE;
+            pr.present = (uint32_t)d.person_present;
+            memcpy(pr.min_m, d.person_min, sizeof(pr.min_m));
+            memcpy(pr.max_m, d.person_max, sizeof(pr.max_m));
+            interlock_ipc_result_t res;
+            if (controller_call(&pr, sizeof(pr), &res, sizeof(res)) != 0) {
+                d.verdict = INTERLOCK_REJECT_UNAVAILABLE;
+            }
         } else if (d.verdict == INTERLOCK_ACCEPT) {
             if (!ctrl_ok) {
                 d.verdict = INTERLOCK_REJECT_UNAVAILABLE;
@@ -279,7 +298,8 @@ int main(int argc, char *argv[])
         stats.sum_ns += ns;
         if (ns > stats.max_ns) stats.max_ns = ns;
 
-        const int noisy = d.verdict != INTERLOCK_HEARTBEAT_ACK && d.verdict != INTERLOCK_STATUS_ACK;
+        const int noisy = d.verdict != INTERLOCK_HEARTBEAT_ACK && d.verdict != INTERLOCK_STATUS_ACK &&
+                          d.verdict != INTERLOCK_PRESENCE_ACK;
         if (!quiet && noisy) {
             printf("[%9.1f ms] [seq %4u] %-19s measured=%8.3f limit=%8.3f %6u ns  mode=%s\n",
                    interlock_uptime_ms(), (unsigned)d.seq, interlock_verdict_name(d.verdict),

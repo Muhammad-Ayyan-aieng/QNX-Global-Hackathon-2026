@@ -20,6 +20,26 @@ void interlock_default_limits(interlock_limits_t *lim)
     lim->min_duration_ms     = 50;
     lim->max_duration_ms     = 10000;
     lim->max_excess_delay_us = 100000; /* 100 ms later than the best-seen delay */
+    lim->person_reaction_s   = 0.10f;  /* sensor period + network + one control tick */
+    lim->person_clearance_m  = 0.10f;
+}
+
+float interlock_separation_m(const interlock_limits_t *lim, float speed_mps)
+{
+    const float v = speed_mps > 0.0f ? speed_mps : 0.0f;
+    return v * lim->person_reaction_s + (v * v) / (2.0f * lim->max_accel_mps2) + lim->person_clearance_m;
+}
+
+int interlock_path_near_person(const float p0[3], const float p1[3],
+                               const interlock_box_t *person, float distance)
+{
+    /* Grow the footprint by `distance` on every side (a box, so slightly
+     * conservative at the corners) and give it unlimited height. */
+    const interlock_box_t grown = {
+        { person->min[0] - distance, person->min[1] - distance, -1e6f },
+        { person->max[0] + distance, person->max[1] + distance,  1e6f },
+    };
+    return interlock_segment_hits_box(p0, p1, &grown);
 }
 
 void interlock_state_init(interlock_state_t *st, const float home_m[3])
@@ -28,6 +48,7 @@ void interlock_state_init(interlock_state_t *st, const float home_m[3])
     memcpy(st->position_m, home_m, sizeof(st->position_m));
     st->controller_mode = INTERLOCK_MODE_SAFE_STOP;   /* safe default until told otherwise */
     interlock_fresh_init(&st->fresh);
+    interlock_fresh_init(&st->fresh_ps);
 }
 
 static interlock_decision_t decide(interlock_verdict_t v, uint16_t type, uint32_t seq,
@@ -92,6 +113,7 @@ static size_t expected_size(uint16_t type)
     case INTERLOCK_MSG_HEARTBEAT:
     case INTERLOCK_MSG_RESET:
     case INTERLOCK_MSG_STATUS:    return sizeof(interlock_ctrl_wire_t);
+    case INTERLOCK_MSG_PRESENCE:  return sizeof(interlock_presence_wire_t);
     default:                      return 0;
     }
 }
@@ -144,10 +166,69 @@ static interlock_decision_t check_move(const interlock_limits_t *lim,
         return decide(INTERLOCK_REJECT_ACCEL, type, cmd->seq, a_peak, lim->max_accel_mps2);
     }
 
+    /* Rule 8 (M7): speed and separation. Judged at the move's own peak speed,
+     * so a person who stands still never triggers the controller's in-motion
+     * check on a move accepted here. If the robot is already within that
+     * distance of the person, every move is refused: it holds still. */
+    if (st->person_present) {
+        const float sep = interlock_separation_m(lim, v_peak);
+        if (interlock_path_near_person(st->position_m, target, &st->person, sep)) {
+            return decide(INTERLOCK_REJECT_PERSON, type, cmd->seq, sep, lim->person_clearance_m);
+        }
+    }
+
     interlock_decision_t ok = decide(INTERLOCK_ACCEPT, type, cmd->seq, v_peak, lim->max_velocity_mps);
     memcpy(ok.target_m, target, sizeof(ok.target_m));
     ok.duration_ms = cmd->duration_ms;
     return ok;
+}
+
+/* M7: a person-sensor report that passed the size and CRC checks. */
+static interlock_decision_t check_presence(const interlock_limits_t *lim, interlock_state_t *st,
+                                           const uint8_t *buf, uint64_t now_us)
+{
+    const uint16_t type = INTERLOCK_MSG_PRESENCE;
+    interlock_presence_wire_t p;
+    memcpy(&p, buf, sizeof(p));
+
+    float zmin[2], zmax[2];
+    memcpy(zmin, p.min_m, sizeof(zmin));
+    memcpy(zmax, p.max_m, sizeof(zmax));
+    if (p.present > 1) {
+        return decide(INTERLOCK_REJECT_MALFORMED, type, p.seq, (float)p.present, 1.0f);
+    }
+    if (p.present) {
+        for (int i = 0; i < 2; i++) {
+            /* finite, non-empty, and within 1 m of the workspace */
+            if (!isfinite(zmin[i]) || !isfinite(zmax[i]) || !(zmax[i] > zmin[i]) ||
+                zmin[i] < lim->workspace.min[i] - 1.0f || zmax[i] > lim->workspace.max[i] + 1.0f) {
+                return decide(INTERLOCK_REJECT_MALFORMED, type, p.seq, 0.0f, 0.0f);
+            }
+        }
+    }
+
+    /* The sensor's own ordering and freshness: an old position of a person is
+     * a wrong position. Not tied to the planner session: the AI cannot stop
+     * the sensor from being heard. */
+    if (st->have_ps_seq && p.seq <= st->last_ps_seq) {
+        return decide(INTERLOCK_REJECT_SEQUENCE, type, p.seq, (float)p.seq, (float)st->last_ps_seq + 1.0f);
+    }
+    st->last_ps_seq = p.seq;
+    st->have_ps_seq = 1;
+    const int64_t excess_us = interlock_fresh_excess(&st->fresh_ps, now_us, p.sent_us);
+    if (excess_us > (int64_t)lim->max_excess_delay_us) {
+        return decide(INTERLOCK_REJECT_STALE, type, p.seq,
+                      (float)excess_us / 1000.0f, (float)lim->max_excess_delay_us / 1000.0f);
+    }
+    interlock_fresh_record(&st->fresh_ps, now_us, p.sent_us);
+
+    interlock_decision_t d = decide(INTERLOCK_PRESENCE_ACK, type, p.seq, 0.0f, 0.0f);
+    d.person_present = (int)p.present;
+    if (p.present) {
+        memcpy(d.person_min, zmin, sizeof(zmin));
+        memcpy(d.person_max, zmax, sizeof(zmax));
+    }
+    return d;
 }
 
 interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
@@ -178,6 +259,9 @@ interlock_decision_t interlock_evaluate(const interlock_limits_t *lim,
     }
 
     const uint16_t type = hdr.type;
+    if (type == INTERLOCK_MSG_PRESENCE) {
+        return check_presence(lim, st, buf, now_us);
+    }
     uint64_t sent_us;
     uint32_t msg_session;
     interlock_cmd_wire_t cmd;
@@ -320,6 +404,7 @@ const char *interlock_verdict_name(interlock_verdict_t v)
         "REJECT_VELOCITY", "REJECT_ACCEL", "REJECT_UNAVAILABLE",
         "REJECT_STALE", "REJECT_BUSY", "REJECT_SAFE_STATE",
         "HEARTBEAT_ACK", "STATUS_ACK", "REJECT_SESSION",
+        "REJECT_PERSON", "PRESENCE_ACK",
     };
     return ((unsigned)v < INTERLOCK_VERDICT_COUNT) ? names[v] : "UNKNOWN";
 }
@@ -342,6 +427,7 @@ const char *interlock_fault_name(unsigned fault)
     case INTERLOCK_FAULT_ENABLE_TIMEOUT: return "ENABLE_TIMEOUT";
     case INTERLOCK_FAULT_HEARTBEAT_LOST: return "HEARTBEAT_LOST";
     case INTERLOCK_FAULT_VALIDATOR_DOWN: return "VALIDATOR_DOWN";
+    case INTERLOCK_FAULT_PERSON_IN_PATH: return "PERSON_IN_PATH";
     default:                             return "UNKNOWN";
     }
 }

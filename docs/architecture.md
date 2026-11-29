@@ -24,7 +24,7 @@ while Interlock keeps actively allowing it to.
 | QNX core | validator, controller, watchdog | ✅ Yes | Small, deterministic, isolated processes, never on the network |
 | QNX diagnostics | `interlock_monitor` (`/dev/interlock`) | read-only | Can observe, cannot change anything |
 
-## Current architecture (end of M2)
+## Current architecture (QNX side, since M2)
 
 ```
 Host (WSL)                              QNX 8.0 target (QEMU + KVM)
@@ -77,6 +77,7 @@ Priorities go from "closest to safety" (highest) to "talks to the outside world"
 | Controller crashes | Validator: `MsgSend` fails | Next message | Every command rejected (`REJECT_UNAVAILABLE`); with no controller, nothing drives motion |
 | Late or replayed message | Validator rules | Per message | `REJECT_STALE` / `REJECT_SEQUENCE` |
 | A second program sends commands, RESETs or heartbeats (e.g. a forgotten Studio window) | Validator: session check (protocol v3) | Per message | `REJECT_SESSION`; its heartbeats do not count, so the robot still stops when the real planner goes silent |
+| A person steps into the robot's path (M7) | Controller: remaining path checked against the person's separation zone every 1 ms tick | 0.2–1.1 ms after the sensor report reaches the controller | Fault `PERSON_IN_PATH` → brakes along the approved path → SAFE_STOP at least 0.10 m from the person |
 | Power-up | — | — | Starts in SAFE_STOP; needs heartbeats + RESET |
 
 ### Why QNX message passing makes this simple
@@ -108,10 +109,27 @@ forwards proposals and waits for telemetry to confirm what happened, and the sim
 telemetry. If the host misbehaves, the worst outcome is a rejected proposal. M3's checks confirmed
 that over 1,222 telemetry frames, including during two host-side bugs.
 
-## Still to come
+## Person safety (M7)
 
-* **M4:** fault injection at scale, CPU-load tests, the cold-start fix and fixed priorities.
-* **M5:** dashboard polish on top of Studio (timing charts, fault buttons, one-command demo).
+```
+person sensor (host, 20 Hz) ─PRESENCE (UDP)─► gateway ─► validator ─MsgSend─► controller
+                                               CRC, own sequence,     owns the person zone,
+                                               freshness, shape       checks the remaining path
+                                                                      every 1 ms tick
+```
+
+The sensor models a safety laser scanner: it is independent of the AI and has no planner session.
+The validator refuses moves whose path would pass within the separation distance S(v) of the
+person at the move's own peak speed (`REJECT_PERSON`); the controller brakes on its own if a person
+steps in during a move (`PERSON_IN_PATH`). The sensor can only add protection: the fixed operator
+zone is always enforced, and a silent sensor never clears a person. Details:
+[M7](milestones/M7-person-safety.md), [safety rules](safety_rules.md#speed-and-separation-rule-11b-and-the-controller-check-m7).
+
+## Beyond this prototype
+
+Authenticated planner and sensor messages, a certified person sensor with the person's approach
+speed in S, joint-level kinematics, and real-hardware timing (for example a Raspberry Pi with
+QNX 8.0). See the limitations in each [milestone](milestones/README.md).
 
 ## Deployment
 

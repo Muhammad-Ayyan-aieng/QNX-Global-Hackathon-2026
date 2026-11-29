@@ -15,6 +15,10 @@
  *          and returns its random ID; COMMAND, HEARTBEAT and later RESETs must
  *          carry it. A safe stop ends the session. Command 44 B, control 28 B,
  *          reply 36 B.
+ *      M7 (still v3, existing messages unchanged): + PRESENCE message from a
+ *          person-detection sensor (44 B), verdicts REJECT_PERSON and
+ *          PRESENCE_ACK, fault PERSON_IN_PATH; telemetry 84 -> 104 B with the
+ *          person zone and the protective separation distance.
  */
 #ifndef INTERLOCK_PROTOCOL_H
 #define INTERLOCK_PROTOCOL_H
@@ -34,6 +38,7 @@ enum interlock_msg_type {
     INTERLOCK_MSG_STATUS    = 4, /* read mode / fault / speed      (interlock_ctrl_wire_t) */
     INTERLOCK_MSG_TELEMETRY = 5, /* QNX -> host robot state stream (interlock_telemetry_wire_t) */
     INTERLOCK_MSG_SUBSCRIBE = 6, /* host -> telemetry port, renew every few s (interlock_ctrl_wire_t) */
+    INTERLOCK_MSG_PRESENCE  = 7, /* person sensor -> Interlock: where a person is (interlock_presence_wire_t) */
 };
 
 /* Common first 12 bytes of every host -> Interlock message. */
@@ -68,6 +73,25 @@ typedef struct __attribute__((packed)) {
     uint32_t crc32;
 } interlock_ctrl_wire_t;
 
+/* Person-detection sensor report, 44 bytes (M7). Python: struct.pack('<IHHIIQ4fI', ...)
+ * Models a safety scanner watching the floor: it reports the footprint of a
+ * detected person (an x/y rectangle; the person is assumed to fill the whole
+ * height) or that the area is clear. It is not part of the planner session,
+ * like a real safety sensor wired to the safety controller rather than to the
+ * AI. It has its own sequence number and freshness check. It can only *add*
+ * protection: the fixed operator zone stays enforced whatever it reports. */
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t type;          /* INTERLOCK_MSG_PRESENCE */
+    uint32_t seq;           /* strictly increasing, the sensor's own counter */
+    uint32_t present;       /* 1 = person detected, 0 = area clear */
+    uint64_t sent_us;
+    float    min_m[2];      /* footprint x, y (ignored when present == 0) */
+    float    max_m[2];
+    uint32_t crc32;
+} interlock_presence_wire_t;
+
 typedef enum {
     INTERLOCK_ACCEPT              = 0,
     INTERLOCK_REJECT_MALFORMED    = 1,  /* size, magic, version, type, NaN/inf */
@@ -85,6 +109,8 @@ typedef enum {
     INTERLOCK_HEARTBEAT_ACK       = 13,
     INTERLOCK_STATUS_ACK          = 14,
     INTERLOCK_REJECT_SESSION      = 15, /* not from the planner session that owns the robot */
+    INTERLOCK_REJECT_PERSON       = 16, /* path comes within stopping distance of a person */
+    INTERLOCK_PRESENCE_ACK        = 17, /* sensor report accepted and passed to the controller */
     INTERLOCK_VERDICT_COUNT
 } interlock_verdict_t;
 
@@ -101,6 +127,7 @@ typedef enum {
     INTERLOCK_FAULT_ENABLE_TIMEOUT = 2, /* controller stopped getting enable pulses */
     INTERLOCK_FAULT_HEARTBEAT_LOST = 3, /* AI planner went silent */
     INTERLOCK_FAULT_VALIDATOR_DOWN = 4, /* validator process unreachable */
+    INTERLOCK_FAULT_PERSON_IN_PATH = 5, /* protective stop: a person entered the robot's stopping path */
     INTERLOCK_FAULT_UNKNOWN        = 0xFFFF,
 } interlock_fault_t;
 
@@ -120,9 +147,10 @@ typedef struct __attribute__((packed)) {
     uint32_t crc32;         /* CRC-32 over all preceding bytes */
 } interlock_reply_wire_t;
 
-/* QNX -> host robot state, 84 bytes, sent at 50 Hz by interlock_telemetry to
- * subscribers. Read-only: it reports what the controller is really doing.
- * Python: struct.unpack('<IHHIQHH3ffBBH3f3fIIII', ...) */
+/* QNX -> host robot state, 104 bytes, sent at 50 Hz by interlock_telemetry to
+ * subscribers. Read-only: it reports what the controller is really doing,
+ * including where the controller believes the person is.
+ * Python: struct.unpack('<IHHIQHH3ffBBH3f3fIII5fI', ...) */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint16_t version;
@@ -135,12 +163,15 @@ typedef struct __attribute__((packed)) {
     float    speed_mps;
     uint8_t  moving;
     uint8_t  braking;
-    uint16_t reserved;
+    uint16_t person;             /* 1 = the controller is tracking a person (M7) */
     float    segment_start_m[3]; /* current (or last) approved segment */
     float    segment_end_m[3];
     uint32_t moves_executed;
     uint32_t period_max_us;      /* worst control-loop period so far */
     uint32_t overruns;
+    float    person_min_m[2];    /* person footprint as the controller sees it (M7) */
+    float    person_max_m[2];
+    float    separation_m;       /* protective separation distance at the current speed */
     uint32_t crc32;
 } interlock_telemetry_wire_t;
 

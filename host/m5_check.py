@@ -151,9 +151,8 @@ def main():
     reaction = [x for x in seen if x.get("type") == "fault_result" and "reaction_ms" in x]
     check("robot reaches a safe stop", bool(reaction), reaction[0]["text"] if reaction else "")
     check("commands fail closed", e1 and "REJECT_UNAVAILABLE" in e1["text"], e1["text"] if e1 else "")
-    c.post("/api/fault", {"kind": "restart_validator"})
-    c.wait(lambda e: e.get("type") == "fault_result", 15)
-    check("restart + Reset recovers", c.recover())
+    c.wait(lambda e: e.get("type") == "fault_done", 15)
+    check("Reset restarts the validator and recovers", c.recover())
 
     print("S7  CPU hog at priority 45")
     c.drain()

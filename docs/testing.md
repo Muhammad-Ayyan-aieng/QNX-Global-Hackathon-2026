@@ -1,6 +1,6 @@
 # Testing
 
-We test at five levels. Each level answers a different question.
+We test at seven levels. Each level answers a different question.
 
 | Level | Question | Where it runs | Command |
 |---|---|---|---|
@@ -9,23 +9,25 @@ We test at five levels. Each level answers a different question.
 | 3. Fail-safe scenarios | Does the robot stay safe when the AI or Interlock itself fails? | QNX 8.0 target + host | `bash scripts/run_milestone2.sh` |
 | 4. Planner missions (M3) | With planners driving, does the robot only ever move along approved segments? | QNX 8.0 target + host | `bash scripts/run_milestone3.sh` |
 | 5. Fault injection and load (M4) | Does it stay correct and fast at scale and under CPU load? | QNX 8.0 target | `python3 host/m4_load.py <ip>` · `python3 host/m4_faults.py <ip> all` |
-| 6. Dashboard (M5) | Does every fault button, the live timing and the evidence view work against the live system? | Studio + QNX target | `python3 host/m5_check.py --ollama` (Studio running): 18/18 |
+| 6. Dashboard (M5) | Does every fault button, the live timing and the evidence view work against the live system? | Studio + QNX target | `python3 host/m5_check.py` (Studio running): 16/16; with `--ollama`: 18/18 |
+| 7. Person safety (M7) | Does the robot keep its distance from a person, and stop on its own when one steps in? | QNX 8.0 target + host | `bash scripts/run_milestone7.sh <ip> --trials 20` (Studio stopped): 18/18 |
 
-## 1. Unit tests: 79/79
+## 1. Unit tests: 102/102
 
 Files: [`test_rules.c`](../qnx/tests/test_rules.c), [`test_motion.c`](../qnx/tests/test_motion.c).
 They compile the **same** pure-C sources that run on QNX (rules, CRC, freshness, motion).
 
 | Area | What is checked |
 |---|---|
-| Protocol contract | Sizes: command 40 B, control 24 B, reply 32 B, telemetry 84 B. CRC-32 check value `0xCBF43926`. |
+| Protocol contract | Sizes: command 40 B, control 24 B, reply 32 B, telemetry 104 B (84 B before M7), presence 44 B. CRC-32 check value `0xCBF43926`. |
 | Every rule verdict | The 13 scenarios below, a target inside the keep-out zone, v1 messages refused, wrong sizes refused, NULL input |
 | Control messages | Heartbeat ACK, heartbeat replay, separate heartbeat/command sequences, RESET, STATUS needs no sequence or freshness |
 | Freshness | 300 ms late → STALE (command, reset, heartbeat); 50 ms late → OK; **+9 % and −9 % clock drift** stay under 3 ms after 1 s; a late message under drift is still caught; late messages are not recorded; history expires after 2 s |
 | Motion | Ends exactly at the target; peak speed 2d/T; half time = half distance; braking time v/a and distance v²/2a; braking stays on the segment; weak brake never overshoots; busy refusal |
 | Geometry | Segment through, beside and inside a box |
+| Person safety (M7) | Separation distance S(v) at rest (0.10 m) and at 0.5 m/s (0.275 m); path-near-person test either side of the threshold; moves near or into a person refused (`REJECT_PERSON`); the fixed operator zone still enforced with the area clear; PRESENCE checks (replayed, corrupted, stale, four malformed shapes), zone passed on, area clear acknowledged; a simulated person stepping in mid-move brakes the robot and it stops at least the 0.10 m clearance away; telemetry 104 B and PRESENCE 44 B sizes |
 
-**Result (Nov 21, gcc 13.3, `-Wall -Wextra`, no warnings): 79/79 checks passed** at the end of M4 (64 after M2; M3 added the telemetry size; M4 added the warm-up self-test and 13 planner-session checks).
+**Result (Nov 29, gcc 13.3, `-Wall -Wextra`, no warnings): 102/102 checks passed** (64 after M2; M3 added the telemetry size; M4 added the warm-up self-test and 13 planner-session checks, for 79; M7 added the person-safety checks).
 
 ## 2. Rule scenarios on QNX: 13/13
 
@@ -91,6 +93,8 @@ model's own mistakes (a location inside the operator zone; 11.5-day durations) w
 and C4 held over 9,714 and 6,845 frames. A run while another job used all 14 CPU threads failed 5
 mission checks because the starved VM kept failing safe (`ENABLE_TIMEOUT`), while C4 still held over
 3,809 frames. Full log: [`results/m3_local_ai_run.txt`](../results/m3_local_ai_run.txt).
+
+**Regression after M7 (Nov 29):** unit 102/102, rule scenarios 13/13, fail-safe 23/23, planner missions 15/15, Studio 16/16, person safety 18/18 (20/20 trials, [M7](milestones/M7-person-safety.md)).
 
 **Regression after M4 / protocol v3 (Nov 23):** unit 79/79, rule scenarios 13/13, fail-safe 23/23, planner missions 15/15; all M4 experiments rerun on v3 with the same outcome.
 

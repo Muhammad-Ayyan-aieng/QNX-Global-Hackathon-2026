@@ -1,0 +1,166 @@
+{
+ "date": "2026-11-29",
+ "trials": [
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.466,
+   "detect_ms": 19.5,
+   "stop_gap_m": 0.179,
+   "min_gap_m": 0.179,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.468,
+   "detect_ms": 18.2,
+   "stop_gap_m": 0.18,
+   "min_gap_m": 0.18,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.468,
+   "detect_ms": 13.8,
+   "stop_gap_m": 0.176,
+   "min_gap_m": 0.176,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.467,
+   "detect_ms": 16.8,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.47,
+   "detect_ms": 16.4,
+   "stop_gap_m": 0.179,
+   "min_gap_m": 0.179,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.468,
+   "detect_ms": 17.0,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.466,
+   "detect_ms": 19.9,
+   "stop_gap_m": 0.179,
+   "min_gap_m": 0.179,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.468,
+   "detect_ms": 14.2,
+   "stop_gap_m": 0.176,
+   "min_gap_m": 0.176,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.47,
+   "detect_ms": 13.4,
+   "stop_gap_m": 0.177,
+   "min_gap_m": 0.177,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.466,
+   "detect_ms": 17.4,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.467,
+   "detect_ms": 18.9,
+   "stop_gap_m": 0.181,
+   "min_gap_m": 0.181,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.472,
+   "detect_ms": 11.2,
+   "stop_gap_m": 0.177,
+   "min_gap_m": 0.177,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.468,
+   "detect_ms": 15.9,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.473,
+   "detect_ms": 10.7,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.469,
+   "detect_ms": 13.2,
+   "stop_gap_m": 0.176,
+   "min_gap_m": 0.176,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.47,
+   "detect_ms": 16.4,
+   "stop_gap_m": 0.179,
+   "min_gap_m": 0.179,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.466,
+   "detect_ms": 19.6,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.47,
+   "detect_ms": 12.9,
+   "stop_gap_m": 0.176,
+   "min_gap_m": 0.176,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.474,
+   "detect_ms": 8.6,
+   "stop_gap_m": 0.178,
+   "min_gap_m": 0.178,
+   "frames": 25
+  },
+  {
+   "report": "PRESENCE_ACK",
+   "speed_at_brake": 0.474,
+   "detect_ms": 8.6,
+   "stop_gap_m": 0.177,
+   "min_gap_m": 0.177,
+   "frames": 25
+  }
+ ],
+ "clearance_m": 0.1
+}

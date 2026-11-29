@@ -2,7 +2,7 @@
  * interlock_telemetry - streams the robot's real state to the host, read-only.
  *
  * Every 20 ms (50 Hz) it asks the controller for its STATUS over QNX message
- * passing and sends an 84-byte TELEMETRY datagram to each subscriber. Hosts
+ * passing and sends a 104-byte TELEMETRY datagram to each subscriber. Hosts
  * subscribe by sending a SUBSCRIBE message to UDP port 5556 and must renew it
  * at least every INTERLOCK_SUB_TTL_US, so dead viewers drop out by themselves.
  *
@@ -194,6 +194,10 @@ int main(int argc, char *argv[])
             t.moves_executed = (uint32_t)s.moves_executed;
             t.period_max_us  = (uint32_t)(s.period_max_ns / 1000u);
             t.overruns       = s.overruns;
+            t.person         = (uint16_t)s.person_present;
+            memcpy(t.person_min_m, s.person_min_m, sizeof(t.person_min_m));
+            memcpy(t.person_max_m, s.person_max_m, sizeof(t.person_max_m));
+            t.separation_m   = s.separation_m;
         } else {
             t.mode  = INTERLOCK_MODE_UNKNOWN;   /* controller unreachable */
             t.fault = INTERLOCK_FAULT_UNKNOWN;

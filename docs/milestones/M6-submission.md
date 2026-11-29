@@ -36,9 +36,10 @@ The full shot list with narration and a pre-recording checklist is in
 | 0:00–0:35 | The problem, and the architecture: AI proposes, QNX decides |
 | 0:35–0:55 | Proof it is QNX 8.0: `uname`, `pidin` priorities, `cat /dev/interlock` |
 | 0:55–1:25 | Mission in Studio: unsafe moves rejected with reasons, planner re-plans |
-| 1:25–2:05 | Faults: AI goes silent, second program, validator killed (all fail safe) |
-| 2:05–2:25 | CPU hog at priority 45: the 1 kHz loop at 50 keeps its timing |
-| 2:25–2:55 | Recorded M4 evidence, close |
+| 1:25–2:00 | Faults: AI goes silent, second program, validator killed (all fail safe) |
+| 2:00–2:15 | A person walks in: the QNX controller brakes on its own (M7) |
+| 2:15–2:32 | CPU hog at priority 45: the 1 kHz loop at 50 keeps its timing |
+| 2:32–2:55 | Recorded evidence, close |
 
 ## 4. Codelab (bonus prize)
 
