@@ -15,6 +15,10 @@ Interlock RT
 An independent real-time safety supervisor on QNX 8.0 that lets AI plan robot motion, but never
 lets it move the robot unchecked.
 
+## Video
+
+https://youtu.be/z8XdlXNV1Dk (2:51, public from December 10)
+
 ## Category
 
 Robotics & Medical

@@ -12,6 +12,7 @@ decides whether each proposed movement may execute, executes only what it approv
 behaving.
 
 QNX Global Hackathon 2026 entry, **Robotics & Medical** category.
+**Demo video (2:51):** https://youtu.be/z8XdlXNV1Dk
 
 ```mermaid
 flowchart LR
