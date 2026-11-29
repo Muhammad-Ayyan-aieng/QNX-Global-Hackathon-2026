@@ -4,6 +4,31 @@ The rules: under 3 minutes, public on YouTube, shows the project **running on th
 built for** (QNX 8.0 in QEMU), and **no copyrighted music or third-party trademarks** without
 permission. Judges may score on the video alone, so every shot must prove something.
 
+## Final cut (November 29): 2:51
+
+Produced from the live system: a script drove Interlock Studio in a browser against the QNX 8.0
+target (Edge DevTools screencast) and recorded what happened. The narration was placed against
+real events (a rejection, the brake, the safe stop), not fixed times. Cards (title, architecture,
+local-AI results, evidence, close) are animated HTML; the terminal scene replays output captured
+from the target at recording time. Synthesized narration (offline Windows voice), burned-in
+captions, no music.
+
+| Time | Scene |
+|---|---|
+| 0:00 | Title: the problem |
+| 0:14 | Architecture: the AI proposes, six QNX processes decide |
+| 0:31 | QNX 8.0 target: `uname -a`, `pidin`, `cat /dev/interlock` |
+| 0:44 | Live mission: too fast and through the operator zone, both rejected; the planner re-plans |
+| 1:07 | Recorded local-AI mistakes: `REJECT_KEEPOUT`, `REJECT_DURATION` |
+| 1:19 | The AI goes silent mid-move: watchdog stop, heartbeat restored, Reset |
+| 1:38 | Second program refused; validator killed, fail closed; Reset restarts it |
+| 1:51 | A person walks in: the controller brakes on its own |
+| 2:08 | CPU hog at priority 45: control-loop histogram |
+| 2:27 | Measured evidence |
+| 2:44 | Close: repository link |
+
+The shot list below is the plan the final cut was built from.
+
 ## Before recording (10 minutes)
 
 1. **Free the CPU.** Close heavy jobs (optimizers, games, extra browser tabs). Check in Ubuntu:

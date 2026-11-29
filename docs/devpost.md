@@ -32,12 +32,15 @@ QNX-specific code: `qnx/src/interlock_controller.c` (timer pulses, `MsgReceive`/
 `/dev/interlock`), `interlock_telemetry.c`. Build: `qnx/Makefile` (`qcc -Vgcc_ntox86_64`).
 Target: QNX SDP 8.0, x86_64, QEMU/KVM. Full setup: `docs/qnx_setup.md`.
 
-**Where the video shows QNX:** 0:37 a live terminal on the target: `uname -a` (QNX 8.0.0), `pidin`
-with our six processes and their real-time priorities, `cat /dev/interlock` (our resource manager);
-0:56 every move judged on QNX in microseconds; 1:18 a real local AI's unsafe moves rejected;
-1:30–2:05 faults handled on QNX (watchdog stop on heartbeat loss, session check, `slay` of the
-validator typed on the target, fail closed); 2:05 a CPU hog at QNX priority 45 while the 1 ms
-control loop at priority 50 keeps its timing (live histogram from `interlock_ctl`); 2:23 measured results.
+**Where the video shows QNX** (2:51; every Studio scene is the live system on the QNX 8.0 target):
+0:14 the architecture: six QNX processes, message passing and pulses; 0:31 output from the target,
+captured while recording: `uname -a` (QNX 8.0.0), `pidin` with our six processes and their
+priorities, `cat /dev/interlock` (our resource manager); 0:44 every move judged on QNX in
+microseconds, rejected moves drawn in red; 1:07 a real local AI's unsafe moves rejected (recorded
+runs); 1:19 the AI goes silent mid-move: watchdog stop; 1:38 a second program refused, the
+validator killed (`slay`), every command fails closed; 1:51 a person walks in: the QNX controller
+brakes on its own; 2:08 a CPU hog at QNX priority 45 with the 1 ms control-loop histogram from
+`interlock_ctl`; 2:27 measured results.
 
 **New project:** created from scratch during the submission period (first commit 21 November 2026);
 nothing existed before. The milestone reports in `docs/milestones/` record what was built and when.
